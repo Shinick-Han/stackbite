@@ -376,7 +376,7 @@ def mode_run():
     if built and not ok:
         # What the failed checks recorded about each product command they ran, and the product's own logs.
         for root in scratch:
-            for log in sorted(root.rglob('*.log')) if root.is_dir() else ():
+            for log in sorted({*root.rglob('*.log'), *(root / 'logs').rglob('*')}) if root.is_dir() else ():
                 try:
                     if log.is_file() and log.stat().st_size <= 1 << 20:
                         target = private / 'qa' / root.name / log.relative_to(root)
@@ -403,6 +403,12 @@ def mode_run():
             if listing:
                 (private / 'qa' / root.name).mkdir(parents=True, exist_ok=True)
                 (private / 'qa' / root.name / 'tree.txt').write_text('\n'.join(listing[:20000]) + '\n', encoding='utf-8')
+        for note in sorted([*short.glob('broker-diag-*.txt'), *short.glob('cim-helper-*.err')]):
+            try:
+                (private / 'trial').mkdir(exist_ok=True)
+                shutil.copyfile(note, private / 'trial' / note.name)
+            except OSError:
+                pass
         if WINDOWS:
             # Who owns what a process started through CIM creates (the product starts its Room service that way),
             # and whether a product process crashed.
@@ -414,7 +420,11 @@ def mode_run():
                 f"Set-Content -LiteralPath '{probe}\\direct.txt' -Value x;"
                 f"$r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='cmd.exe /c echo x > {probe}\\cim.txt'}};"
                 "'cim create: ' + $r.ReturnValue + ' pid ' + $r.ProcessId; Start-Sleep -Seconds 3;"
-                f"Get-ChildItem -LiteralPath '{probe}' | ForEach-Object {{ $_.Name + ' owner=' + (Get-Acl -LiteralPath $_.FullName).Owner }};"
+                f"$p=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='cmd.exe /c \"{bundle}\\stackbite.exe\" --version > {probe}\\version.txt 2>&1 & echo %errorlevel% > {probe}\\version-exit.txt'}};"
+                "'cim product: ' + $p.ReturnValue + ' pid ' + $p.ProcessId; Start-Sleep -Seconds 20;"
+                f"Get-ChildItem -LiteralPath '{probe}' | ForEach-Object {{ '--- ' + $_.Name + ' ' + $_.LastWriteTime.ToString('o'); Get-Content -LiteralPath $_.FullName }};"
+                f"cmd.exe /c dir /q '{probe}' | Out-String -Width 300;"
+                "'PSModulePath=' + $env:PSModulePath;"
                 "Get-WinEvent -FilterHashtable @{LogName='Application';Level=2;StartTime=(Get-Date).AddMinutes(-20)} -MaxEvents 30 "
                 "-ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated.ToString('o') + ' ' + $_.ProviderName + ' ' + $_.Id + ' ' + "
                 "($_.Message -replace '\\s+',' ') } | Out-String -Width 2000"
