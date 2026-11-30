@@ -384,6 +384,45 @@ def mode_run():
                         shutil.copyfile(log, target)
                 except OSError:
                     pass
+            # The state the product left behind: small records only, and where everything is.
+            kept, listing = 0, []
+            for item in sorted(root.rglob('*')) if root.is_dir() else ():
+                try:
+                    if not item.is_file():
+                        continue
+                    size = item.stat().st_size
+                    listing.append(f'{size}\t{item.relative_to(root).as_posix()}')
+                    under_state = 'state' in item.relative_to(root).parts[:-1]
+                    if under_state and item.suffix != '.log' and size <= 1 << 18 and kept < 300:
+                        target = private / 'qa' / root.name / item.relative_to(root)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(item, target)
+                        kept += 1
+                except (OSError, ValueError):
+                    pass
+            if listing:
+                (private / 'qa' / root.name).mkdir(parents=True, exist_ok=True)
+                (private / 'qa' / root.name / 'tree.txt').write_text('\n'.join(listing[:20000]) + '\n', encoding='utf-8')
+        if WINDOWS:
+            # Who owns what a process started through CIM creates (the product starts its Room service that way),
+            # and whether a product process crashed.
+            probe = short / 'cimprobe'
+            probe.mkdir(exist_ok=True)
+            script = (
+                "$ErrorActionPreference='Continue';"
+                "whoami /user /groups | Out-String -Width 300;"
+                f"Set-Content -LiteralPath '{probe}\\direct.txt' -Value x;"
+                f"$r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='cmd.exe /c echo x > {probe}\\cim.txt'}};"
+                "'cim create: ' + $r.ReturnValue + ' pid ' + $r.ProcessId; Start-Sleep -Seconds 3;"
+                f"Get-ChildItem -LiteralPath '{probe}' | ForEach-Object {{ $_.Name + ' owner=' + (Get-Acl -LiteralPath $_.FullName).Owner }};"
+                "Get-WinEvent -FilterHashtable @{LogName='Application';Level=2;StartTime=(Get-Date).AddMinutes(-20)} -MaxEvents 30 "
+                "-ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated.ToString('o') + ' ' + $_.ProviderName + ' ' + $_.Id + ' ' + "
+                "($_.Message -replace '\\s+',' ') } | Out-String -Width 2000"
+            )
+            ok = True
+            run('windows-probe', ['powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], 180,
+                environment=qa)
+            ok = False
     receipt = private / 'smoke.json'
     if receipt.is_file():
         try:
