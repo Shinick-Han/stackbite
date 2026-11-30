@@ -272,7 +272,7 @@ def mode_run():
         run('venv', [python, '-m', 'venv', work / 'venv'], 600)
         venv = work / 'venv/Scripts/python.exe'
         run('requirements', [venv, '-m', 'pip', '--isolated', '--no-cache-dir', 'install', '--disable-pip-version-check',
-                             '--no-input', '--only-binary=:all:', '-r', source / 'requirements-build.txt'], 900)
+                             '--no-input', '--only-binary=:all:', '-r', HERE / 'requirements-windows-arm64.txt'], 900)
         build_env = call('msvc', lambda: clean(msvc_environment()))
         if build_env:
             build_env.update(RUSTUP_AUTO_INSTALL='0', RUSTUP_HOME=str(rustup), CARGO_HOME=str(work / 'cargo'))

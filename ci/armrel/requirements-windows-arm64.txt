@@ -1,0 +1,5 @@
+# Windows ARM64 build-tool pin for .github/workflows/arm-release.yml only.
+# cryptography publishes no win_arm64 wheel for the global requirements-build.txt pin (50.0.2); 46.0.3 is the
+# newest release that has one (PyPI file lists and run 46425021257, 2026-11-30).
+# Used solely to validate the public Ed25519 update anchor; no signing or product code.
+cryptography==46.0.3
