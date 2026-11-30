@@ -433,6 +433,59 @@ def mode_run():
             run('windows-probe', ['powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], 180,
                 environment=qa)
             ok = False
+    if WINDOWS and built:
+        # How long the product's own CIM helper script takes: in a profile Windows PowerShell has never run in and in
+        # one it has, with the module path this job inherited and with none. Seconds and exit codes only.
+        helper = ("$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';"
+                  "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);$v=[Console]::In.ReadToEnd()|ConvertFrom-Json;"
+                  "$s=New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0;"
+                  "CreateFlags=[uint32]520;EnvironmentVariables=[string[]]$v.environment};"
+                  "$r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=[string]$v.command;"
+                  "ProcessStartupInformation=$s};@{result=[uint32]$r.ReturnValue;pid=[uint32]$r.ProcessId}|ConvertTo-Json -Compress")
+        keep = {'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'PATH', 'LANG', 'LC_ALL', 'APPDATA', 'LOCALAPPDATA',
+                'COMSPEC', 'SYSTEMDRIVE', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'USERDOMAIN', 'USERDOMAIN_ROAMINGPROFILE',
+                'LOGONSERVER', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'COMMONPROGRAMFILES',
+                'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432', 'PROGRAMDATA', 'ALLUSERSPROFILE', 'PUBLIC', 'PSMODULEPATH',
+                'PATHEXT', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_ARCHITEW6432', 'OS'}
+        base = {key: value for key, value in qa.items() if key.upper() in keep}
+        system = next((value for key, value in base.items() if key.upper() == 'SYSTEMROOT'), r'C:\Windows')
+        shell = str(pathlib.Path(system) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
+        payload = json.dumps(dict(command='cmd.exe /c exit 0', environment=['SystemRoot=' + system])).encode()
+        timing, notes = {}, []
+
+        def helper_trial(label, profile, module_path):
+            trial = {key: value for key, value in base.items()
+                     if not (key.upper() == 'PSMODULEPATH' and not module_path)}
+            if profile is not None:
+                for key in [key for key in trial if key.upper() in ('HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA')]:
+                    del trial[key]
+                (profile / 'AppData/Local').mkdir(parents=True, exist_ok=True)
+                (profile / 'AppData/Roaming').mkdir(parents=True, exist_ok=True)
+                trial.update(HOME=str(profile), USERPROFILE=str(profile), LOCALAPPDATA=str(profile / 'AppData/Local'),
+                             APPDATA=str(profile / 'AppData/Roaming'))
+            started = time.monotonic()
+            try:
+                done = subprocess.run([shell, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', helper], input=payload,
+                                      capture_output=True, env=trial, timeout=180, creationflags=0x08000000)
+                code, out, err = done.returncode, done.stdout, done.stderr
+            except subprocess.TimeoutExpired as late:
+                code, out, err = 'timeout', late.stdout or b'', late.stderr or b''
+            except OSError as error:
+                code, out, err = 'not_started', b'', repr(error).encode()
+            timing[label] = dict(seconds=round(time.monotonic() - started, 2), exit=code)
+            notes.append(f'{label} {timing[label]} stdout={out[:300]!r} stderr={err[:1500]!r}')
+
+        try:
+            first, second = short / ('h' + uuid.uuid4().hex[:8]), short / ('h' + uuid.uuid4().hex[:8])
+            helper_trial('new_profile_inherited_path', first, True)
+            helper_trial('same_profile_again_inherited_path', first, True)
+            helper_trial('new_profile_no_path', second, False)
+            helper_trial('runner_profile_inherited_path', None, True)
+            helper_trial('runner_profile_no_path', None, False)
+        except Exception as error:
+            notes.append(repr(error))
+        (private / 'helper-timing.log').write_text('\n'.join(notes) + '\n', encoding='utf-8')
+        facts['helper_timing'] = timing
     receipt = private / 'smoke.json'
     if receipt.is_file():
         try:
