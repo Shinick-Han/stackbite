@@ -1,7 +1,7 @@
 {
   "schema": "stackbite.armrel.pin.v1",
   "repository": "shinick-dev/stackbite",
-  "commit": "0000000000000000000000000000000000000000",
+  "commit": "918b24c0f11e831cd91e4f8b7406d53d72f52a27",
   "version": "0.8.3",
   "toolchain": "1.98.1",
   "msrv": "1.85.1",
