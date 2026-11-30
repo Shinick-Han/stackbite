@@ -1,0 +1,387 @@
+"""ARM64 release lane for the pinned private StackBite source on a hosted ARM runner.
+
+  pin    print the pinned source commit
+  run    build the terminal core, the Rust package and the release archive, then run the packaged checks
+  seal   encrypt the private logs for the recipient certificate
+
+Command output and the built archive go to RUNNER_TEMP/private-diagnostics only, which is uploaded as
+ciphertext. Stdout and RUNNER_TEMP/public-summary carry step names, exit codes, durations and digests.
+"""
+import hashlib, json, os, pathlib, shutil, subprocess, sys, tarfile, time, urllib.request, uuid, zipfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+PIN = json.loads((HERE / 'pin.json').read_text(encoding='utf-8'))
+CERT = HERE / 'diagnostics-recipient.pem'
+CERT_SHA256 = '3dd53013ff2a4670174a2e7f7a863143db4aa99b6abf3601851d45e903e4827d'
+KEEP = 32 << 20   # bytes kept from the end of each private log
+WINDOWS = os.name == 'nt'
+PLATFORM = 'windows-arm64' if WINDOWS else 'linux-arm64'
+TARGET = 'aarch64-pc-windows-msvc' if WINDOWS else 'aarch64-unknown-linux-gnu'
+BINS = ['stackbite-agent', 'stackbite-launcher', 'stackbite-managementd', 'stackbite-remote',
+        'stackbite-remote-bridge', 'stackbite-terminald', 'stackbite-tui']
+SECRETS = ('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_CACHE_URL',
+           'ACTIONS_RESULTS_URL', 'ACTIONS_RUNTIME_URL')
+
+
+def roots():
+    temp = pathlib.Path(os.environ['RUNNER_TEMP'])
+    return temp / 'private-diagnostics', temp / 'public-summary', temp / 'w'
+
+
+def step(steps, name, argv, log, cwd, timeout, env=None):
+    started = time.monotonic()
+    code = None
+    print('start', name, flush=True)
+    with open(log, 'wb') as out:
+        try:
+            code = subprocess.run([str(a) for a in argv], cwd=cwd, stdout=out, stderr=subprocess.STDOUT,
+                                  stdin=subprocess.DEVNULL, timeout=timeout, env=env).returncode
+            status = 'passed' if code == 0 else 'failed'
+        except subprocess.TimeoutExpired:
+            status = 'timeout'
+        except OSError:
+            status = 'not_started'
+    record = dict(name=name, status=status, exit_code=code, seconds=round(time.monotonic() - started, 1))
+    steps.append(record)
+    print('step', json.dumps(record), flush=True)
+    return status == 'passed'
+
+
+def user_owned_files():
+    """Hosted Windows runners run elevated, so new files are owned by BUILTIN\\Administrators and the
+    product's owner-private checks refuse them. Make the user the default owner for this process tree."""
+    import ctypes
+    from ctypes import wintypes
+    adv = ctypes.WinDLL('advapi32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    adv.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.DWORD)]
+    adv.SetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    token = wintypes.HANDLE()
+    if not adv.OpenProcessToken(kernel.GetCurrentProcess(), 0x88, ctypes.byref(token)):   # ADJUST_DEFAULT | QUERY
+        return False
+    size = wintypes.DWORD()
+    adv.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))                         # TokenUser
+    buffer = ctypes.create_string_buffer(size.value)
+    if not adv.GetTokenInformation(token, 1, buffer, size, ctypes.byref(size)):
+        return False
+    owner = ctypes.c_void_p(ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0])
+    return bool(adv.SetTokenInformation(token, 4, ctypes.byref(owner), ctypes.sizeof(owner)))   # TokenOwner
+
+
+def download(pin, path):
+    """A pinned download, refused unless its SHA256 is the pinned one."""
+    with urllib.request.urlopen(pin['url'], timeout=300) as response, open(path, 'wb') as out:
+        shutil.copyfileobj(response, out)
+    if hashlib.sha256(path.read_bytes()).hexdigest() != pin['sha256']:
+        raise ValueError('pinned download digest')
+    return path
+
+
+def fetch_conpty(work):
+    """The ARM64 conpty.dll and OpenConsole.exe of the pinned Microsoft NuGet package, with its notices."""
+    package = download(PIN['conpty'], work / 'conpty.nupkg')
+    target = work / 'conpty-arm64'
+    target.mkdir()
+    with zipfile.ZipFile(package) as z:
+        for member, name in (('runtimes/win-arm64/native/conpty.dll', 'conpty.dll'),
+                             ('build/native/runtimes/arm64/OpenConsole.exe', 'OpenConsole.exe'),
+                             ('Microsoft.Windows.Console.ConPTY.nuspec', 'Microsoft.Windows.Console.ConPTY.nuspec')):
+            (target / name).write_bytes(z.read(member))
+    shutil.copyfile(HERE / 'ConPTY-MIT.txt', target / 'ConPTY-MIT.txt')
+    return target
+
+
+def fetch_zig(work):
+    """The pinned official Zig archive for this host, unpacked."""
+    pin = PIN['zig']['windows' if WINDOWS else 'linux']
+    archive = download(pin, work / pin['url'].rsplit('/', 1)[1])
+    target = work / 'zig'
+    if WINDOWS:
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(target)
+    else:
+        with tarfile.open(archive) as t:
+            t.extractall(target, filter='tar')
+    top, = [p for p in target.iterdir() if p.is_dir()]
+    return top / ('zig.exe' if WINDOWS else 'zig')
+
+
+def msvc_environment():
+    """The process environment after VsDevCmd for a native ARM64 build."""
+    where = pathlib.Path(os.environ['ProgramFiles(x86)']) / 'Microsoft Visual Studio/Installer/vswhere.exe'
+    install = subprocess.check_output([str(where), '-latest', '-products', '*', '-requires',
+                                       'Microsoft.VisualStudio.Component.VC.Tools.ARM64', '-property', 'installationPath'],
+                                      text=True).strip().splitlines()[0]
+    batch = pathlib.Path(install) / 'Common7/Tools/VsDevCmd.bat'
+    out = subprocess.check_output(f'"{batch}" -arch=arm64 -host_arch=arm64 >nul && set', shell=True, text=True)
+    return dict(line.split('=', 1) for line in out.splitlines() if '=' in line)
+
+
+def clean(env):
+    env = dict(env)
+    for name in list(env):
+        if name in SECRETS or name.upper().startswith(('STACKBITE', 'INPUT_')):
+            del env[name]
+    env.update(PYTHONUTF8='1', PYTHONDONTWRITEBYTECODE='1', STACKBITE_UPDATE_CHECK='0', CARGO_INCREMENTAL='0',
+               CARGO_TERM_COLOR='never')
+    return env
+
+
+def core_directory(built, core):
+    """The packaged terminal-core directory: the library, its manifest, the dependency manifest and notices."""
+    manifest = json.loads((built / 'manifest.json').read_text(encoding='utf-8'))
+    core.mkdir()
+    for name in ('manifest.json', 'ghostty-build.zig.zon', manifest['library']):
+        shutil.copyfile(built / name, core / name)
+    shutil.copytree(built / 'licenses', core / 'licenses')
+    return manifest
+
+
+def rust_arguments(source, work, toolchains, exe):
+    argv = ['scripts/build_rust_terminal.py', '--source', source, '--version', PIN['version'], '--toolchain', PIN['toolchain'],
+            '--target', TARGET]
+    for flag, version, tool in (('--cargo', 'toolchain', 'cargo'), ('--rustc', 'toolchain', 'rustc'),
+                                ('--msrv-cargo', 'msrv', 'cargo'), ('--msrv-rustc', 'msrv', 'rustc')):
+        argv += [flag, f'{toolchains}/{PIN[version]}-{TARGET}/bin/{tool}{exe}']
+    argv += ['--cache-dir', f'{work}/release-cache', '--output', f'{work}/rust-package', '--lane-mode', 'concurrent',
+             '--jobs', '3', '--msrv-jobs', '2', '--core-directory', f'{work}/core',
+             '--project-license', 'rust/PROJECT-NOTICE.txt', '--update-public-key', f'{work}/inputs/update-public.pub']
+    if (HERE / 'runtime-capsules.json').is_file():
+        argv += ['--runtime-capsule-catalog', f'{work}/inputs/runtime-capsules.json']
+    for name in BINS:
+        argv += ['--bin', name]
+    return argv
+
+
+LINUX_BUILD = r'''set -euo pipefail
+umask 077
+python3.12 -m venv /w/venv
+/w/venv/bin/python -m pip --isolated --no-cache-dir install --disable-pip-version-check --no-input --only-binary=:all: -r /src/requirements-build.txt
+mkdir -p /w/native /w/home /w/t /w/state
+cp -L /usr/lib64/libgcc_s.so.1 /w/native/libgcc_s.so.1
+export PATH=/w/venv/bin:/opt/rh/gcc-toolset-14/root/usr/bin:/usr/bin:/bin HOME=/w/home TMPDIR=/w/t
+export RUSTUP_HOME=/opt/rustup CARGO_HOME=/w/cargo RUSTUP_AUTO_INSTALL=0 CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never
+export PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 STACKBITE_STATE_DIR=/w/state STACKBITE_UPDATE_CHECK=0 STACKBITE_RELEASE_COMMIT=@COMMIT@
+cd /src
+licenses=()
+for n in /usr/share/licenses/libgcc/*; do licenses+=(--native-dependency-license "libgcc_s.so.1=$n"); done
+python -B @RUST@ --glibc-floor 2.28 --linux-sysroot / --linker /opt/rh/gcc-toolset-14/root/usr/bin/gcc \
+  --native-dependency /w/native/libgcc_s.so.1 "${licenses[@]}"
+pkg=(--version @VERSION@ --rust-package /w/rust-package --update-public-key /w/inputs/update-public.pub --await-signature --max-glibc 2.28 --target-sysroot /)
+python -B scripts/build_linux_release.py "${pkg[@]}" --output /w/archives
+python -B scripts/build_linux_release.py "${pkg[@]}" --output /w/archives-repro
+cmp /w/archives/@ARCHIVE@ /w/archives-repro/@ARCHIVE@
+'''
+
+
+def mode_run():
+    private, public, work = roots()
+    owner = user_owned_files() if WINDOWS else None
+    for d in (private, public, work, work / 'inputs'):
+        d.mkdir(mode=0o700)
+    source = pathlib.Path(os.environ['GITHUB_WORKSPACE']) / '.ci-private-source'
+    commit, version = PIN['commit'], PIN['version']
+    root_name = f'stackbite-{version}-{PLATFORM}-{commit[:12]}'
+    archive_name = root_name + ('.zip' if WINDOWS else '.tar.gz')
+    shutil.copyfile(HERE / 'update-public.pub', work / 'inputs/update-public.pub')
+    if (HERE / 'runtime-capsules.json').is_file():
+        shutil.copyfile(HERE / 'runtime-capsules.json', work / 'inputs/runtime-capsules.json')
+    env = clean(os.environ)
+    python = sys.executable
+    steps, facts = [], {}
+    ok = True
+
+    def run(name, argv, timeout, cwd=source, environment=None):
+        nonlocal ok
+        if not ok:
+            steps.append(dict(name=name, status='not_run', exit_code=None, seconds=0))
+            return False
+        ok = step(steps, name, argv, private / (name + '.log'), cwd, timeout, environment or env)
+        return ok
+
+    def call(name, function):
+        """A step done in this process; its error text stays private."""
+        nonlocal ok
+        if not ok:
+            steps.append(dict(name=name, status='not_run', exit_code=None, seconds=0))
+            return None
+        started = time.monotonic()
+        try:
+            value = function()
+            status = 'passed'
+        except Exception as error:
+            (private / (name + '.log')).write_text(repr(error), encoding='utf-8')
+            value, status, ok = None, 'failed', False
+        record = dict(name=name, status=status, exit_code=None, seconds=round(time.monotonic() - started, 1))
+        steps.append(record)
+        print('step', json.dumps(record), flush=True)
+        return value
+
+    zig = call('zig', lambda: fetch_zig(work))
+    run('core', [python, '-B', 'scripts/build_terminal_core.py', '--zig', zig, '--source', work / 'ghostty',
+                 '--output', work / 'core-build'], 3600)
+    manifest = call('core-directory', lambda: core_directory(work / 'core-build', work / 'core'))
+    if manifest:
+        facts['core'] = {k: manifest.get(k) for k in ('target', 'cpu', 'sha256', 'zig_sha256', 'zig_version', 'ghostty_commit',
+                                                      'simd', 'kitty_graphics', 'max_glibc_import')}
+    if WINDOWS:
+        rustup = pathlib.Path(env.get('RUSTUP_HOME') or pathlib.Path.home() / '.rustup')
+        for name in ('toolchain', 'msrv'):
+            extra = ['--component', 'llvm-tools'] if name == 'toolchain' else []
+            run('rustup-' + name, ['rustup', 'toolchain', 'install', f'{PIN[name]}-{TARGET}', '--profile', 'minimal',
+                                   '--no-self-update', *extra], 1800)
+        run('venv', [python, '-m', 'venv', work / 'venv'], 600)
+        venv = work / 'venv/Scripts/python.exe'
+        run('requirements', [venv, '-m', 'pip', '--isolated', '--no-cache-dir', 'install', '--disable-pip-version-check',
+                             '--no-input', '--only-binary=:all:', '-r', source / 'requirements-build.txt'], 900)
+        build_env = call('msvc', lambda: clean(msvc_environment()))
+        if build_env:
+            build_env.update(RUSTUP_AUTO_INSTALL='0', RUSTUP_HOME=str(rustup), CARGO_HOME=str(work / 'cargo'))
+            for key in ('HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP'):
+                (work / 'profile' / key.lower()).mkdir(parents=True)
+                build_env[key] = str(work / 'profile' / key.lower())
+            build_env.update(STACKBITE_STATE_DIR=str(work / 'state'), STACKBITE_RELEASE_COMMIT=commit)
+        conpty = call('conpty', lambda: fetch_conpty(work))
+        argv = rust_arguments(source, work.as_posix(), (rustup / 'toolchains').as_posix(), '.exe')
+        run('rust', [venv, '-B', *argv, '--conpty-directory', conpty], 10800, environment=build_env)
+        run('package', [venv, '-B', 'scripts/build_release.py', '--await-signature', '--update-public-key',
+                        work / 'inputs/update-public.pub', '--rust-package', work / 'rust-package', '--version', version,
+                        '--output', work / 'archives'], 1800, environment=build_env)
+    else:
+        user = f'{os.getuid()}:{os.getgid()}'
+        run('image', ['docker', 'build', '--quiet', '--build-arg', f'TOOLCHAIN={PIN["toolchain"]}', '--build-arg',
+                      f'MSRV={PIN["msrv"]}', '-t', 'sb-armrel', HERE / 'linux'], 2400, cwd=HERE)
+        script = LINUX_BUILD.replace('@COMMIT@', commit).replace('@VERSION@', version).replace('@ARCHIVE@', archive_name)
+        script = script.replace('@RUST@', ' '.join(str(a) for a in rust_arguments('/src', '/w', '/opt/rustup/toolchains', '')))
+        (work / 'inputs/build.sh').write_text(script, encoding='utf-8', newline='\n')
+        run('build', ['docker', 'run', '--rm', '--user', user, '-v', f'{source}:/src', '-v', f'{work}:/w',
+                      'sb-armrel', 'bash', '/w/inputs/build.sh'], 10800, cwd=HERE)
+    bundle = work / 'archives' / root_name
+    archive = work / 'archives' / archive_name
+
+    def publish():
+        awaiting = pathlib.Path(str(archive) + '.awaiting-signature.json')
+        (private / 'release').mkdir()
+        for item in (archive, awaiting):
+            shutil.copyfile(item, private / 'release' / item.name)
+        facts['archive'] = dict(name=archive.name, sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+                                bytes=archive.stat().st_size)
+        for name in ('manifest.json', 'reproducibility.json'):
+            item = work / 'rust-package' / name
+            if item.is_file():
+                shutil.copyfile(item, private / ('rust-package-' + name))
+        package = json.loads((work / 'rust-package/manifest.json').read_text(encoding='utf-8'))
+        facts['rust_reproducibility'] = package.get('reproducibility')
+    call('archive', publish)
+
+    # Every packaged check runs even when an earlier one fails: one run should show all of them.
+    built = ok
+    short = pathlib.Path('C:/t' if WINDOWS else pathlib.Path.home())
+    short.mkdir(exist_ok=True)
+    fresh = lambda tag: short / ('q' + tag + uuid.uuid4().hex[:8])
+    qa = clean(os.environ)
+    checks = [
+        ('lifecycle-single', [python, '-B', 'scripts/qa/lifecycle_regression.py', '--bundle', bundle, '--qa-root', fresh('l'),
+                              '--expect-commit', commit, '--expect-version', version], 3600),
+        ('native-pty', [python, '-B', 'ci/native120/native-runtime-qa.py', bundle, source, fresh('p')], 3600),
+        ('smoke', [python, '-B', 'scripts/qa/smoke/smoke.py', '--bundle', bundle, '--root', fresh('s'),
+                   '--receipt', private / 'smoke.json'], 5400),
+    ]
+    for name, argv, timeout in checks:
+        ok = built
+        run(name, argv, timeout, environment=qa)
+    ok = built and all(item['status'] == 'passed' for item in steps)
+    receipt = private / 'smoke.json'
+    if receipt.is_file():
+        try:
+            smoke = json.loads(receipt.read_text(encoding='utf-8-sig'))
+            facts['smoke'] = dict(counts=smoke.get('counts'), complete=smoke.get('complete'), finished=smoke.get('finished'),
+                                  exit_code=smoke.get('exit_code'), commit=smoke.get('commit'),
+                                  outcomes={s.get('id'): s.get('outcome') for s in smoke.get('scenarios') or []})
+        except Exception:
+            facts['smoke'] = 'receipt_unreadable'
+    host = dict(runner_os=os.environ.get('RUNNER_OS'), runner_arch=os.environ.get('RUNNER_ARCH'),
+                image_os=os.environ.get('ImageOS'), image_version=os.environ.get('ImageVersion'),
+                python=sys.version.split()[0], machine=__import__('platform').machine())
+    summary = dict(schema='stackbite.armrel.public-summary.v1', platform=PLATFORM, target=TARGET, source_commit=commit,
+                   version=version, toolchain=PIN['toolchain'], msrv=PIN['msrv'], catalog=(HERE / 'runtime-capsules.json').is_file(),
+                   user_owned_files=owner, host=host, steps=steps, passed=ok, **facts)
+    (public / 'public-summary.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
+    print('summary', json.dumps(summary), flush=True)
+    return 0 if ok else 1
+
+
+def openssl():
+    for candidate in (r'C:\Program Files\Git\usr\bin\openssl.exe', shutil.which('openssl')):
+        if candidate and os.path.isfile(candidate):
+            version = subprocess.run([candidate, 'version'], capture_output=True, text=True).stdout
+            if version.startswith('OpenSSL 3.'):
+                return candidate
+    return None
+
+
+def mode_seal():
+    private, public, _ = roots()
+    public.mkdir(mode=0o700, exist_ok=True)
+    if not private.is_dir():
+        print('diagnostics=absent')
+        return 0
+    # A Windows checkout may hand the certificate over with CRLF line ends.
+    pem = CERT.read_bytes().replace(b'\r\n', b'\n')
+    if hashlib.sha256(pem).hexdigest() != CERT_SHA256:
+        print('diagnostics=certificate_refused')
+        return 1
+    cert = private.parent / 'diagnostics-recipient.pem'
+    cert.write_bytes(pem)
+    ssl = openssl()
+    if not ssl:
+        print('diagnostics=openssl_unavailable')
+        return 1
+    payload = private.parent / 'diagnostics-payload.tar'
+    count = 0
+    with tarfile.open(payload, 'w', format=tarfile.PAX_FORMAT) as tar:
+        for path in sorted(private.rglob('*')):
+            if path.is_symlink() or not path.is_file():
+                continue
+            size = path.stat().st_size
+            info = tarfile.TarInfo(('ci-out' / path.relative_to(private)).as_posix())
+            with open(path, 'rb') as handle:
+                if size > KEEP and path.parent.name != 'release':   # the archive travels whole
+                    handle.seek(size - KEEP)
+                    size = KEEP
+                info.size = size
+                tar.addfile(info, handle)
+            count += 1
+    if not count:
+        print('diagnostics=archive_empty')
+        return 1
+    cms = public / 'private-diagnostics.cms'
+    done = subprocess.run([ssl, 'cms', '-encrypt', '-binary', '-aes-256-gcm', '-outform', 'DER', '-in', str(payload),
+                           '-out', str(cms), '-recip', str(cert), '-keyopt', 'rsa_padding_mode:oaep',
+                           '-keyopt', 'rsa_oaep_md:sha256'], capture_output=True)
+    payload.unlink()
+    if done.returncode != 0:
+        cms.unlink(missing_ok=True)
+        print('diagnostics=encryption_failed')
+        return 1
+    envelope = dict(format='openssl-cms-authenveloped-der', cipher='AES-256-GCM', recipient='RSA-3072-OAEP-SHA256',
+                    recipient_certificate_sha256=CERT_SHA256, ciphertext_sha256=hashlib.sha256(cms.read_bytes()).hexdigest(),
+                    ciphertext_bytes=cms.stat().st_size, members=count, plaintext_uploaded=False)
+    (public / 'diagnostics-envelope.json').write_text(json.dumps(envelope, indent=2) + '\n', encoding='utf-8')
+    print('diagnostics=encrypted')
+    return 0
+
+
+if __name__ == '__main__':
+    mode = sys.argv[1] if len(sys.argv) == 2 else ''
+    if mode == 'pin':
+        print(PIN['commit'])
+        sys.exit(0)
+    try:
+        sys.exit({'run': mode_run, 'seal': mode_seal}[mode]())
+    except Exception as error:   # the message may quote private paths or output
+        print('armrel=internal_error', type(error).__name__)
+        sys.exit(2)
