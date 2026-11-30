@@ -354,7 +354,12 @@ def mode_run():
     built = ok
     short = pathlib.Path('C:/t' if WINDOWS else pathlib.Path.home())
     short.mkdir(exist_ok=True)
-    fresh = lambda tag: short / ('q' + tag + uuid.uuid4().hex[:8])
+    scratch = []
+
+    def fresh(tag):
+        scratch.append(short / ('q' + tag + uuid.uuid4().hex[:8]))
+        return scratch[-1]
+
     qa = clean(os.environ)
     checks = [
         ('lifecycle-single', [python, '-B', 'scripts/qa/lifecycle_regression.py', '--bundle', bundle, '--qa-root', fresh('l'),
@@ -367,6 +372,17 @@ def mode_run():
         ok = built
         run(name, argv, timeout, environment=qa)
     ok = built and all(item['status'] == 'passed' for item in steps)
+    if built and not ok:
+        # What the failed checks recorded about each product command they ran, and the product's own logs.
+        for root in scratch:
+            for log in sorted(root.rglob('*.log')) if root.is_dir() else ():
+                try:
+                    if log.is_file() and log.stat().st_size <= 1 << 20:
+                        target = private / 'qa' / root.name / log.relative_to(root)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(log, target)
+                except OSError:
+                    pass
     receipt = private / 'smoke.json'
     if receipt.is_file():
         try:
