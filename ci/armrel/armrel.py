@@ -279,14 +279,15 @@ def mode_run():
     core_argv = lambda upstream: [python, '-B', 'scripts/build_terminal_core.py', '--zig', zig, '--source', upstream,
                                   '--output', core_build]
     if WINDOWS and ok:
-        # The x86_64 Zig runs under emulation here and one of two builds stopped making progress (run 46428510990;
-        # the other took 537 s). A stalled attempt is ended and the build starts again from a clean checkout.
+        # The x86_64 Zig runs under emulation here and fetches the upstream's dependencies itself. Of four builds two
+        # passed (510 s, 537 s), one stopped making progress (run 46428510990) and one lost a download
+        # ("HttpConnectionClosing", run 46447132985). An attempt that does not pass starts again from a clean checkout.
         attempts = []
         for n in (1, 2, 3):
             upstream, core_build = work / f'ghostty-{n}', work / f'core-build-{n}'
             if call(f'ghostty-{n}', lambda: clone_ghostty(source, upstream) or True):
                 step(attempts, 'core', core_argv(upstream), private / f'core-{n}.log', source, 1200, env)
-            if not attempts or attempts[-1]['status'] != 'timeout':
+            if not attempts or attempts[-1]['status'] == 'passed':
                 break
         steps.append(dict(attempts[-1] if attempts else dict(status='not_run', exit_code=None, seconds=0), name='core',
                           attempts=len(attempts)))
