@@ -4,7 +4,7 @@ A terminal workspace for shells and AI coding agents, organized into Rooms and
 Seats. The app is a Rust-native launcher, Room service, terminal owner and TUI;
 no Python is needed to run it.
 
-Current release: **0.8.2** · [Release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.2) · [All releases](https://github.com/Shinick-Han/stackbite/releases) · [Issues](https://github.com/Shinick-Han/stackbite/issues)
+Current release: **0.8.2** · [Release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.2) · [All releases](https://github.com/Shinick-Han/stackbite/releases) · [한국어](README.ko.md) · [Issues](https://github.com/Shinick-Han/stackbite/issues)
 
 ## Install
 
@@ -47,6 +47,30 @@ on the provider.
 Press `Ctrl+B`, release it, then `?` for Help. `w` opens a new Room, `c` a new
 Seat, `f` focuses the list and `q` closes the window while keeping Seats running.
 Change keys in **Settings → Keyboard shortcuts**.
+
+## Coordinate workers
+
+From the lead Seat, send an assignment and wait for reports. Replace A_KEY and B_KEY with the worker keys from `stackbite-room seats`.
+
+```sh
+stackbite-room send SEAT_KEY --prompt-file TASK.md --request-id REQUEST_UUID --wait --timeout 60 --output summary
+stackbite-room inbox --wait --from A_KEY --from B_KEY --state question --state completed --state error --output compact
+```
+
+From the worker Seat, submit the result with `stackbite-room report --state completed --message-file REPORT.md --output summary`.
+
+- A display label in
+  `--from` can match no reports. Repeat `--from` to wait on several Seats in
+  one call; `--timeout` is at most 120 seconds, and the answer's `next_cursor`
+  resumes the wait.
+- `summary` is a bounded preview. Read a full report body (up to 16,384
+  characters from `--message-file`) with the same selection and
+  `--output compact`.
+- `send` submits once and never types into a working screen or a dialog. If the
+  answer is `seat_not_at_prompt` with `nothing_sent: true`, the change has not reached
+  the worker. At its next prompt, use the same task file and request ID.
+- A `completed` report and an observed idle screen are not verified completion.
+  Only `native_completed` and `native_failed` are exact completion receipts.
 
 ## Remote execution hosts
 

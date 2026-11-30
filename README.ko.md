@@ -36,6 +36,8 @@ Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 네 배포본은 runtime source `2749b9aa4691`로 빌드합니다. Linux ARM·Alpine/musl
 배포본은 제공하지 않습니다. 배포 파일, 실제 검사 범위와 아직 검증하지 않은 항목은
 [0.8.2 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.2)에 있습니다.
+오프라인 검사, 복구, Mac 아키텍처 선택, 제거는
+[npm 안내](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)(영문)를 봅니다.
 
 ## 작업 공간
 
@@ -106,6 +108,25 @@ stackbite-room start --help
 
 컨텍스트에는 작업·범위·완료 조건과 `report_to`가 들어 있습니다. `ready`는 수신
 확인이며 완료 증거가 아닙니다. provider별 권한·hooks·완료 증거는 명시적으로 다룹니다.
+
+리드 Seat에서 작업을 보내고 보고를 기다립니다. A_KEY와 B_KEY에는 `stackbite-room seats`에서 확인한 작업자의 키를 넣습니다.
+
+```sh
+stackbite-room send SEAT_KEY --prompt-file TASK.md --request-id REQUEST_UUID --wait --timeout 60 --output summary
+stackbite-room inbox --wait --from A_KEY --from B_KEY --state question --state completed --state error --output compact
+```
+
+작업자 Seat에서는 `stackbite-room report --state completed --message-file REPORT.md --output summary`로 결과를 보냅니다.
+
+- `--from`에 표시 이름을 쓰면
+  report가 하나도 잡히지 않을 수 있습니다. `--from`을 반복하면 여러 Seat를 한 번에
+  기다립니다. `--timeout`은 최대 120초이고, 응답의 `next_cursor`로 이어서 기다립니다.
+- `summary`는 길이를 제한한 미리보기입니다. report 본문 전체(`--message-file`로
+  최대 16,384자)는 같은 조건에 `--output compact`를 붙여 읽습니다.
+- `send`는 한 번만 제출하며, 작업 중인 화면이나 대화상자에는 입력하지 않습니다.
+  응답이 `seat_not_at_prompt`와 `nothing_sent: true`이면 변경 지시가 전달되기 전입니다. 프롬프트로 돌아온 뒤 같은 작업 파일을 같은 `--request-id`로 다시 보냅니다.
+- `completed` report와 화면이 idle로 관측된 것은 검증된 완료가 아닙니다.
+  `native_completed`와 `native_failed`만 정확한 완료 receipt입니다.
 
 자동화는 native CLI와 인증된 Room HTTP API를 사용합니다. 기본 주소는
 `http://127.0.0.1:8090`이며 `STACKBITE_ROOM_BRIDGE_URL`로 바꿀 수 있습니다. 인증 토큰은
