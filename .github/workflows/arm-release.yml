@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, ubuntu-24.04-arm]
+        # A branch named ...-win or ...-linux runs that one platform; any other name runs both.
+        os: ${{ fromJSON(endsWith(github.ref_name, '-win') && '["windows-11-arm"]' || endsWith(github.ref_name, '-linux') && '["ubuntu-24.04-arm"]' || '["windows-11-arm","ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 330
     env:
@@ -28,7 +29,9 @@ jobs:
     steps:
       # The build refuses a source tree that differs from its commit; a Windows runner converts line ends by default.
       - name: Keep checked-out bytes as committed
-        run: git config --global core.autocrlf false
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.sha }}
@@ -45,16 +48,26 @@ jobs:
           c="$(python -I -B ci/armrel/armrel.py pin)"
           [[ "$c" =~ ^[0-9a-f]{40}$ ]]
           echo "commit=$c" >> "$GITHUB_OUTPUT"
+      # actions/checkout hands the key to Windows OpenSSH, which refuses it on windows-11-arm ("Bad permissions":
+      # the runner temp grants Authenticated Users). Git's own ssh reads the key from a private temp directory.
       - name: Check out pinned private source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: shinick-dev/stackbite
-          ref: ${{ steps.pin.outputs.commit }}
-          path: .ci-private-source
-          fetch-depth: 1
-          ssh-key: ${{ secrets.STACKBITE_SOURCE_DEPLOY_KEY }}
-          ssh-strict: true
-          persist-credentials: false
+        shell: bash
+        env:
+          SOURCE_KEY: ${{ secrets.STACKBITE_SOURCE_DEPLOY_KEY }}
+          COMMIT: ${{ steps.pin.outputs.commit }}
+        run: |
+          umask 077
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          printf '%s\n' "$SOURCE_KEY" > "$d/key"
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$d/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i '$d/key' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$d/known_hosts'"
+          git init -q .ci-private-source
+          git -C .ci-private-source remote add origin git@github.com:shinick-dev/stackbite.git
+          git -C .ci-private-source fetch -q --no-tags --depth=1 origin "$COMMIT"
+          git -C .ci-private-source checkout -q --detach FETCH_HEAD
+          test "$(git -C .ci-private-source rev-parse HEAD)" = "$COMMIT"
+          git -C .ci-private-source remote remove origin
       - name: Build and check the ARM64 release
         run: python -I -B ci/armrel/armrel.py run
       - name: Seal private diagnostics
