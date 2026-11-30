@@ -7,7 +7,7 @@
 Command output and the built archive go to RUNNER_TEMP/private-diagnostics only, which is uploaded as
 ciphertext. Stdout and RUNNER_TEMP/public-summary carry step names, exit codes, durations and digests.
 """
-import hashlib, json, os, pathlib, shutil, subprocess, sys, tarfile, time, urllib.request, uuid, zipfile
+import hashlib, json, os, pathlib, re, shutil, subprocess, sys, tarfile, time, urllib.request, uuid, zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 PIN = json.loads((HERE / 'pin.json').read_text(encoding='utf-8'))
@@ -94,11 +94,11 @@ def fetch_conpty(work):
     return target
 
 
-def fetch_zig(work):
-    """The pinned official Zig archive for this host, unpacked."""
-    pin = PIN['zig']['windows' if WINDOWS else 'linux']
+def fetch_zig(work, key):
+    """One pinned official Zig archive, unpacked."""
+    pin = PIN['zig'][key]
     archive = download(pin, work / pin['url'].rsplit('/', 1)[1])
-    target = work / 'zig'
+    target = work / ('zig-' + key)
     if WINDOWS:
         with zipfile.ZipFile(archive) as z:
             z.extractall(target)
@@ -107,6 +107,40 @@ def fetch_zig(work):
             t.extractall(target, filter='tar')
     top, = [p for p in target.iterdir() if p.is_dir()]
     return top / ('zig.exe' if WINDOWS else 'zig')
+
+
+def clone_ghostty(source, work):
+    """The pinned upstream checkout for the core builder. The released x64 cores were built from a checkout with
+    CRLF line ends and the product pins the packaged upstream notice by those bytes, so check out the same way
+    whatever this runner's own Git setting is."""
+    builder = (source / 'scripts/build_terminal_core.py').read_text(encoding='utf-8')
+    pin = re.search(r"^PIN = '([0-9a-f]{40})'$", builder, re.M).group(1)
+    target = work / 'ghostty'
+    for argv in (['clone', '--quiet', '--no-checkout', '-c', 'core.autocrlf=true', '-c', 'core.longpaths=true',
+                  'https://github.com/ghostty-org/ghostty.git', str(target)],
+                 ['-C', str(target), 'checkout', '--quiet', '--detach', pin]):
+        subprocess.run(['git', *argv], check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=900)
+
+
+def probe_native_zig(work, env, private, facts):
+    """What the native aarch64 Zig does on this runner; the core is built by the x86_64 Zig because the native one
+    ended the upstream build with an access violation. Never fails the run."""
+    records = []
+    try:
+        zig = fetch_zig(work, 'windows_native')
+        area = work / 'probe'
+        (area / 'init').mkdir(parents=True)
+        (area / 'hello.zig').write_text('pub fn main() void {}\n', encoding='utf-8')
+        upstream = ['build', '-Demit-lib-vt', '-Doptimize=ReleaseFast', '-Dapp-runtime=none', '-Dtarget=aarch64-windows-gnu',
+                    '-Dcpu=baseline', '--prefix', area / 'out', '--cache-dir', area / 'local', '--global-cache-dir',
+                    area / 'global', '--verbose']
+        for name, argv, cwd in (('env', ['env'], area), ('hello', ['build-exe', 'hello.zig'], area),
+                                ('init', ['init'], area / 'init'), ('build', ['build'], area / 'init'),
+                                ('upstream', upstream, work / 'ghostty')):
+            step(records, 'zig-native-' + name, [zig, *argv], private / f'zig-native-{name}.log', cwd, 900, env)
+    except Exception as error:
+        records.append(dict(name='zig-native', status=type(error).__name__))
+    facts['zig_native_probe'] = records
 
 
 def msvc_environment():
@@ -220,7 +254,8 @@ def mode_run():
         print('step', json.dumps(record), flush=True)
         return value
 
-    zig = call('zig', lambda: fetch_zig(work))
+    zig = call('zig', lambda: fetch_zig(work, 'windows' if WINDOWS else 'linux'))
+    call('ghostty', lambda: clone_ghostty(source, work))
     run('core', [python, '-B', 'scripts/build_terminal_core.py', '--zig', zig, '--source', work / 'ghostty',
                  '--output', work / 'core-build'], 3600)
     manifest = call('core-directory', lambda: core_directory(work / 'core-build', work / 'core'))
@@ -228,6 +263,7 @@ def mode_run():
         facts['core'] = {k: manifest.get(k) for k in ('target', 'cpu', 'sha256', 'zig_sha256', 'zig_version', 'ghostty_commit',
                                                       'simd', 'kitty_graphics', 'max_glibc_import')}
     if WINDOWS:
+        probe_native_zig(work, env, private, facts)
         rustup = pathlib.Path(env.get('RUSTUP_HOME') or pathlib.Path.home() / '.rustup')
         for name in ('toolchain', 'msrv'):
             extra = ['--component', 'llvm-tools'] if name == 'toolchain' else []
