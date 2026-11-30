@@ -195,8 +195,40 @@ python -B @RUST@ --glibc-floor 2.28 --linux-sysroot / --linker /opt/rh/gcc-tools
 pkg=(--version @VERSION@ --rust-package /w/rust-package --update-public-key /w/inputs/update-public.pub --await-signature --max-glibc 2.28 --target-sysroot /)
 python -B scripts/build_linux_release.py "${pkg[@]}" --output /w/archives
 python -B scripts/build_linux_release.py "${pkg[@]}" --output /w/archives-repro
-cmp /w/archives/@ARCHIVE@ /w/archives-repro/@ARCHIVE@
 '''
+
+STAMPED = ('portable.json', 'runtime/build-info.json', 'SHA256SUMS', 'SHA256SUMS.json')
+
+
+def archive_inventory(archive, root_name):
+    """Every member of a release archive: its tar metadata, the SHA256 of each file, and the stamped files' bytes."""
+    meta, files, stamped = {}, {}, {}
+    with tarfile.open(archive) as bundle:
+        for member in bundle:
+            name = member.name.removeprefix(root_name + '/')
+            meta[name] = (member.type, member.mode, member.uid, member.gid, member.linkname, member.size)
+            if member.isfile():
+                data = bundle.extractfile(member).read()
+                files[name] = hashlib.sha256(data).hexdigest()
+                if name in STAMPED:
+                    stamped[name] = data
+    return meta, files, stamped
+
+
+def same_payload(first, second, root_name):
+    """Two packagings of one Rust build hold the same members and bytes. Only the build time, and the checksum lists
+    that cover it, may differ; the gzip header carries a time too, so the archives are never equal byte for byte
+    (the 0.8.2 x86_64 check: release082 linux-repro.py)."""
+    (meta, files, stamped), (meta2, files2, stamped2) = (archive_inventory(a, root_name) for a in (first, second))
+    differing = sorted(n for n in files if files[n] != files2.get(n))
+    if meta != meta2 or not set(differing) <= set(STAMPED):
+        raise ValueError('archive members differ: ' + ', '.join(differing[:20]))
+    for name in STAMPED[:2]:
+        one, two = (json.loads(s[name]) for s in (stamped, stamped2))
+        one.pop('built_at'), two.pop('built_at')
+        if one != two:
+            raise ValueError('stamped file differs beyond its build time: ' + name)
+    return dict(members=len(meta), identical_files=len(files) - len(differing), differing_files=differing)
 
 
 def mode_run():
@@ -298,6 +330,8 @@ def mode_run():
         (work / 'inputs/build.sh').write_text(script, encoding='utf-8', newline='\n')
         run('build', ['docker', 'run', '--rm', '--user', user, '-v', f'{source}:/src', '-v', f'{work}:/w',
                       'sb-armrel', 'bash', '/w/inputs/build.sh'], 10800, cwd=HERE)
+        call('archive-repro', lambda: facts.update(archive_reproducibility=same_payload(
+            work / 'archives' / archive_name, work / 'archives-repro' / archive_name, root_name)))
     bundle = work / 'archives' / root_name
     archive = work / 'archives' / archive_name
 
