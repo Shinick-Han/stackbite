@@ -34,13 +34,21 @@ def step(steps, name, argv, log, cwd, timeout, env=None):
     print('start', name, flush=True)
     with open(log, 'wb') as out:
         try:
-            code = subprocess.run([str(a) for a in argv], cwd=cwd, stdout=out, stderr=subprocess.STDOUT,
-                                  stdin=subprocess.DEVNULL, timeout=timeout, env=env).returncode
-            status = 'passed' if code == 0 else 'failed'
-        except subprocess.TimeoutExpired:
-            status = 'timeout'
+            process = subprocess.Popen([str(a) for a in argv], cwd=cwd, stdout=out, stderr=subprocess.STDOUT,
+                                       stdin=subprocess.DEVNULL, env=env)
         except OSError:
             status = 'not_started'
+        else:
+            try:
+                code = process.wait(timeout)
+                status = 'passed' if code == 0 else 'failed'
+            except subprocess.TimeoutExpired:
+                status = 'timeout'
+                if WINDOWS:   # the children too: they would keep their files open for the next attempt
+                    subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True)
+                else:
+                    process.kill()
+                process.wait()
     record = dict(name=name, status=status, exit_code=code, seconds=round(time.monotonic() - started, 1))
     steps.append(record)
     print('step', json.dumps(record), flush=True)
@@ -111,13 +119,12 @@ def fetch_zig(work, key):
     return top / ('zig.exe' if WINDOWS else 'zig')
 
 
-def clone_ghostty(source, work):
+def clone_ghostty(source, target):
     """The pinned upstream checkout for the core builder. The released x64 cores were built from a checkout with
     CRLF line ends and the product pins the packaged upstream notice by those bytes, so check out the same way
     whatever this runner's own Git setting is."""
     builder = (source / 'scripts/build_terminal_core.py').read_text(encoding='utf-8')
     pin = re.search(r"^PIN = '([0-9a-f]{40})'$", builder, re.M).group(1)
-    target = work / 'ghostty'
     for argv in (['clone', '--quiet', '--no-checkout', '-c', 'core.autocrlf=true', '-c', 'core.longpaths=true',
                   'https://github.com/ghostty-org/ghostty.git', str(target)],
                  ['-C', str(target), 'checkout', '--quiet', '--detach', pin]):
@@ -236,10 +243,26 @@ def mode_run():
         return value
 
     zig = call('zig', lambda: fetch_zig(work, 'windows' if WINDOWS else 'linux'))
-    call('ghostty', lambda: clone_ghostty(source, work))
-    run('core', [python, '-B', 'scripts/build_terminal_core.py', '--zig', zig, '--source', work / 'ghostty',
-                 '--output', work / 'core-build'], 3600)
-    manifest = call('core-directory', lambda: core_directory(work / 'core-build', work / 'core'))
+    core_build = work / 'core-build'
+    core_argv = lambda upstream: [python, '-B', 'scripts/build_terminal_core.py', '--zig', zig, '--source', upstream,
+                                  '--output', core_build]
+    if WINDOWS and ok:
+        # The x86_64 Zig runs under emulation here and one of two builds stopped making progress (run 46428510990;
+        # the other took 537 s). A stalled attempt is ended and the build starts again from a clean checkout.
+        attempts = []
+        for n in (1, 2, 3):
+            upstream, core_build = work / f'ghostty-{n}', work / f'core-build-{n}'
+            if call(f'ghostty-{n}', lambda: clone_ghostty(source, upstream) or True):
+                step(attempts, 'core', core_argv(upstream), private / f'core-{n}.log', source, 1200, env)
+            if not attempts or attempts[-1]['status'] != 'timeout':
+                break
+        steps.append(dict(attempts[-1] if attempts else dict(status='not_run', exit_code=None, seconds=0), name='core',
+                          attempts=len(attempts)))
+        ok = ok and steps[-1]['status'] == 'passed'
+    else:
+        call('ghostty', lambda: clone_ghostty(source, work / 'ghostty'))
+        run('core', core_argv(work / 'ghostty'), 3600)
+    manifest = call('core-directory', lambda: core_directory(core_build, work / 'core'))
     if manifest:
         facts['core'] = {k: manifest.get(k) for k in ('target', 'cpu', 'sha256', 'zig_sha256', 'zig_version', 'ghostty_commit',
                                                       'simd', 'kitty_graphics', 'max_glibc_import')}
