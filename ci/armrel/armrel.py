@@ -95,7 +95,9 @@ def fetch_conpty(work):
 
 
 def fetch_zig(work, key):
-    """One pinned official Zig archive, unpacked."""
+    """One pinned official Zig archive, unpacked. Windows takes the x86_64 Zig and runs it under emulation: the
+    native aarch64 Zig 0.16.0 ended `zig build` and `zig build-exe` of an empty project with 0xC0000005 and
+    0xC0000374 on windows-11-arm (runs 46423235117 and 46425021257)."""
     pin = PIN['zig'][key]
     archive = download(pin, work / pin['url'].rsplit('/', 1)[1])
     target = work / ('zig-' + key)
@@ -120,27 +122,6 @@ def clone_ghostty(source, work):
                   'https://github.com/ghostty-org/ghostty.git', str(target)],
                  ['-C', str(target), 'checkout', '--quiet', '--detach', pin]):
         subprocess.run(['git', *argv], check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=900)
-
-
-def probe_native_zig(work, env, private, facts):
-    """What the native aarch64 Zig does on this runner; the core is built by the x86_64 Zig because the native one
-    ended the upstream build with an access violation. Never fails the run."""
-    records = []
-    try:
-        zig = fetch_zig(work, 'windows_native')
-        area = work / 'probe'
-        (area / 'init').mkdir(parents=True)
-        (area / 'hello.zig').write_text('pub fn main() void {}\n', encoding='utf-8')
-        upstream = ['build', '-Demit-lib-vt', '-Doptimize=ReleaseFast', '-Dapp-runtime=none', '-Dtarget=aarch64-windows-gnu',
-                    '-Dcpu=baseline', '--prefix', area / 'out', '--cache-dir', area / 'local', '--global-cache-dir',
-                    area / 'global', '--verbose']
-        for name, argv, cwd in (('env', ['env'], area), ('hello', ['build-exe', 'hello.zig'], area),
-                                ('init', ['init'], area / 'init'), ('build', ['build'], area / 'init'),
-                                ('upstream', upstream, work / 'ghostty')):
-            step(records, 'zig-native-' + name, [zig, *argv], private / f'zig-native-{name}.log', cwd, 900, env)
-    except Exception as error:
-        records.append(dict(name='zig-native', status=type(error).__name__))
-    facts['zig_native_probe'] = records
 
 
 def msvc_environment():
@@ -263,7 +244,6 @@ def mode_run():
         facts['core'] = {k: manifest.get(k) for k in ('target', 'cpu', 'sha256', 'zig_sha256', 'zig_version', 'ghostty_commit',
                                                       'simd', 'kitty_graphics', 'max_glibc_import')}
     if WINDOWS:
-        probe_native_zig(work, env, private, facts)
         rustup = pathlib.Path(env.get('RUSTUP_HOME') or pathlib.Path.home() / '.rustup')
         for name in ('toolchain', 'msrv'):
             extra = ['--component', 'llvm-tools'] if name == 'toolchain' else []
