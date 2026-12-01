@@ -1,10 +1,10 @@
 # StackBite through npm and npx
 
-StackBite 0.8.2 supplies Windows x64, Linux x64 with glibc 2.28 or newer,
+StackBite 0.8.3 supplies Windows x64/ARM64, Linux x64/ARM64 with glibc 2.28 or newer,
 and native Apple Silicon and Intel runtimes for macOS 13 or newer.
 Node.js 20 or newer is required.
-The current [Node.js LTS](https://nodejs.org/en/download) is recommended. Linux
-ARM and musl/Alpine builds are not supplied. Python installation and compilation
+The current [Node.js LTS](https://nodejs.org/en/download) is recommended.
+musl/Alpine Linux builds are not supplied. Python installation and compilation
 are unnecessary. Archive extraction requires `tar` (included in macOS, current
 Windows and common Linux distributions).
 

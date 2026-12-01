@@ -4,7 +4,7 @@ A terminal workspace for shells and AI coding agents, organized into Rooms and
 Seats. The app is a Rust-native launcher, Room service, terminal owner and TUI;
 no Python is needed to run it.
 
-Current release: **0.8.2** · [Release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.2) · [All releases](https://github.com/Shinick-Han/stackbite/releases) · [한국어](README.ko.md) · [Issues](https://github.com/Shinick-Han/stackbite/issues)
+Current release: **0.8.3** · [Release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.3) · [All releases](https://github.com/Shinick-Han/stackbite/releases) · [한국어](https://github.com/Shinick-Han/stackbite/blob/main/README.ko.md) · [Issues](https://github.com/Shinick-Han/stackbite/issues)
 
 ## Install
 
@@ -27,13 +27,13 @@ Without Node.js, download a native bundle from the
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
 (Linux, macOS).
 
-| Platform | 0.8.2 bundle |
+| Platform | 0.8.3 bundle |
 | --- | --- |
-| Windows | x64 |
-| Linux | x86_64, GLIBC 2.28+ |
+| Windows | x64 and ARM64 |
+| Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-Linux ARM and musl/Alpine bundles are not provided. npm details:
+musl/Alpine bundles are not provided. npm details:
 [packaging/npm/README.md](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md).
 
 ## Use
@@ -71,6 +71,10 @@ From the worker Seat, submit the result with `stackbite-room report --state comp
   the worker. At its next prompt, use the same task file and request ID.
 - A `completed` report and an observed idle screen are not verified completion.
   Only `native_completed` and `native_failed` are exact completion receipts.
+- When a worker Seat waits at a permission prompt or for other input, StackBite
+  submits a short notice to the lead Seat once the lead's current turn has ended.
+  `stackbite-room inbox --wait --state attention --output summary` also lists the
+  waiting workers. Answer a permission prompt in the worker CLI.
 
 ## Remote execution hosts
 

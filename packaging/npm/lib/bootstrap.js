@@ -20,7 +20,7 @@ function checkLinuxRuntime(platform, runtime) {
     const glibc = Object.hasOwn(runtime, 'glibcVersionRuntime')
       ? runtime.glibcVersionRuntime : process.report.getReport().header.glibcVersionRuntime;
     if (typeof glibc !== 'string' || !/^\d+\.\d+(?:\.\d+)?$/.test(glibc)) {
-      fail('Stackbite requires Linux x64 with glibc; Alpine/musl Linux is unsupported. No release was downloaded.');
+      fail('Stackbite requires Linux x64/ARM64 with glibc; Alpine/musl Linux is unsupported. No release was downloaded.');
     }
   }
 }
@@ -37,11 +37,11 @@ function checkPinnedAsset(spec, manifest, root, asset) {
 }
 function releaseSpec(manifest, platform = process.platform, arch = process.arch, runtime = {}) {
   const key = `${platform}-${arch}`;
-  if (!['win32-x64', 'linux-x64', 'darwin-arm64', 'darwin-x64'].includes(key)) fail(`Stackbite does not have a native release for ${key}; supported platforms are Windows x64, Linux x64 and macOS arm64/x64.`);
+  if (!['win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64'].includes(key)) fail(`Stackbite does not have a native release for ${key}; supported platforms are Windows x64/ARM64, Linux x64/ARM64 and macOS arm64/x64.`);
   checkLinuxRuntime(platform, runtime);
   checkReleaseIdentity(manifest);
   const spec = manifest.platforms?.[key];
-  const host = { win32: 'windows-x64', linux: 'linux-x86_64', darwin: arch === 'x64' ? 'macos-x86_64' : 'macos-arm64' }[platform];
+  const host = { 'win32-x64': 'windows-x64', 'win32-arm64': 'windows-arm64', 'linux-x64': 'linux-x86_64', 'linux-arm64': 'linux-arm64', 'darwin-arm64': 'macos-arm64', 'darwin-x64': 'macos-x86_64' }[key];
   const root = `stackbite-${manifest.version}-${host}-${manifest.commit.slice(0, 12)}`;
   const asset = root + (platform === 'win32' ? '.zip' : '.tar.gz');
   checkPinnedAsset(spec, manifest, root, asset);
@@ -168,7 +168,7 @@ async function publicExecutable(root, spec, hashes) {
   const entry = manifest?.binaries?.['stackbite-launcher'], info = entry?.build_info;
   if (!pinned && entry === undefined) return engine;
   const name = pinned ? legacy : entryName, other = pinned ? entryName : legacy;
-  const target = { win32: 'x86_64-pc-windows-msvc', linux: 'x86_64-unknown-linux-gnu', darwin: spec.key === 'darwin-x64' ? 'x86_64-apple-darwin' : 'aarch64-apple-darwin' }[spec.platform];
+  const target = { 'win32-x64': 'x86_64-pc-windows-msvc', 'win32-arm64': 'aarch64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu', 'darwin-x64': 'x86_64-apple-darwin', 'darwin-arm64': 'aarch64-apple-darwin' }[spec.key];
   if (!terminalBuildMatches(manifest, spec, target) || !launcherPinMatches(manifest, entry, name, hashes)
       || Object.hasOwn(manifest.artifacts ?? {}, other)
       || !launcherBuildInfoMatches(info, spec, target)) fail('Native entry package identity or pin is invalid');

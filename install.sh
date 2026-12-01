@@ -1,5 +1,5 @@
 #!/bin/sh
-# StackBite 0.8.2, source commit 2749b9aa4691eacd5922d2cb7fc8eb2843ab7fcf.
+# StackBite 0.8.3, source commit a4a7534cb3261d698ff654975601152aaa68263c.
 set -eu
 run=yes
 case "${1:-}" in
@@ -9,17 +9,18 @@ case "${1:-}" in
 esac
 [ "$#" -eq 0 ] || { echo 'Usage: sh install.sh [--no-run]' >&2; exit 2; }
 case "$(uname -s):$(uname -m)" in
-    Darwin:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.2/stackbite-0.8.2-macos-arm64-2749b9aa4691.tar.gz'; expected='dd95ca44ff9f86282a208e4faeca18d73505420234803ee51d9c7fb15a9e6c81'; root='stackbite-0.8.2-macos-arm64-2749b9aa4691'; hash=shasum ;;
-    Darwin:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.2/stackbite-0.8.2-macos-x86_64-2749b9aa4691.tar.gz'; expected='c544028fbc6c878e9c17d96b3f5f5bb1040543f4098d78474b01fec77a139945'; root='stackbite-0.8.2-macos-x86_64-2749b9aa4691'; hash=shasum ;;
-    Linux:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.2/stackbite-0.8.2-linux-x86_64-2749b9aa4691.tar.gz'; expected='beb61b85f1254831bb36381d97d0e49d12bb75c061cffe2f4c68f8636d7090a9'; root='stackbite-0.8.2-linux-x86_64-2749b9aa4691'; hash=sha256sum ;;
-    *) echo 'StackBite supports macOS arm64/x86_64 and Linux x86_64.' >&2; exit 1 ;;
+    Darwin:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.3/stackbite-0.8.3-macos-arm64-a4a7534cb326.tar.gz'; expected='839f23297bbdb617c568fd886a84969deb6ab5e29f5b2e566d93f02514895e29'; root='stackbite-0.8.3-macos-arm64-a4a7534cb326'; hash=shasum ;;
+    Darwin:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.3/stackbite-0.8.3-macos-x86_64-a4a7534cb326.tar.gz'; expected='7a617b21954986bdf2ca878e8f657dd3eda3939444770bb4a5517be97861f40a'; root='stackbite-0.8.3-macos-x86_64-a4a7534cb326'; hash=shasum ;;
+    Linux:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.3/stackbite-0.8.3-linux-x86_64-a4a7534cb326.tar.gz'; expected='ede48b3fe2ff70ce597756dee17e1d99c844bb23a31834d6c9250240d88855fe'; root='stackbite-0.8.3-linux-x86_64-a4a7534cb326'; hash=sha256sum ;;
+    Linux:aarch64|Linux:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.3/stackbite-0.8.3-linux-arm64-a4a7534cb326.tar.gz'; expected='62291652516f4f6e50e9fd4bcb562a4496bf03d34a77d27852415ecf3c2027c1'; root='stackbite-0.8.3-linux-arm64-a4a7534cb326'; hash=sha256sum ;;
+    *) echo 'StackBite supports macOS arm64/x86_64 and Linux x86_64/arm64.' >&2; exit 1 ;;
 esac
 [ -n "$url" ] || { echo 'This installer has no reviewed release pin for this architecture.' >&2; exit 1; }
 stage=$(mktemp -d "${TMPDIR:-/tmp}/stackbite-install.XXXXXXXX")
 cleanup() { rm -rf "$stage"; }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-printf 'Installing StackBite 0.8.2...\n'
+printf 'Installing StackBite 0.8.3...\n'
 curl -fsSL "$url" -o "$stage/archive.tar.gz"
 if [ "$hash" = shasum ]; then
     actual=$(shasum -a 256 "$stage/archive.tar.gz")
