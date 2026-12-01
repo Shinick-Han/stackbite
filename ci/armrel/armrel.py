@@ -434,14 +434,16 @@ def mode_run():
                 environment=qa)
             ok = False
     if WINDOWS and built:
-        # How long the product's own CIM helper script takes: in a profile Windows PowerShell has never run in and in
-        # one it has, with the module path this job inherited and with none. Seconds and exit codes only.
-        helper = ("$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';"
-                  "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);$v=[Console]::In.ReadToEnd()|ConvertFrom-Json;"
-                  "$s=New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0;"
-                  "CreateFlags=[uint32]520;EnvironmentVariables=[string[]]$v.environment};"
-                  "$r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=[string]$v.command;"
-                  "ProcessStartupInformation=$s};@{result=[uint32]$r.ReturnValue;pid=[uint32]$r.ProcessId}|ConvertTo-Json -Compress")
+        # How long Windows PowerShell takes for the product's process-creation helper and for each part of the
+        # earlier one, each in a profile it has never run in. Seconds and exit codes only.
+        scripts = dict(
+            nothing="$x=1",
+            json_cmdlet="$x='{}'|ConvertFrom-Json",
+            cim_instance_cmdlet="$s=New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}",
+            wmi_class_type="$c=[wmiclass]'Win32_Process'",
+            helper_without_cmdlets="$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[void][Reflection.Assembly]::LoadWithPartialName('System.Web.Extensions');$v=[Web.Script.Serialization.JavaScriptSerializer]::new().DeserializeObject([Console]::In.ReadToEnd());$s=([wmiclass]'Win32_ProcessStartup').CreateInstance();$s.ShowWindow=[uint16]0;$s.CreateFlags=[uint32]520;$s.EnvironmentVariables=[string[]]$v['environment'];$c=[wmiclass]'Win32_Process';$p=$c.GetMethodParameters('Create');$p['CommandLine']=[string]$v['command'];$p['ProcessStartupInformation']=$s;$r=$c.InvokeMethod('Create',$p,$null);$q=[string][char]34;[Console]::Out.Write('{'+$q+'result'+$q+':'+[uint32]$r['ReturnValue']+','+$q+'pid'+$q+':'+[uint32]$r['ProcessId']+'}')",
+            helper_with_cmdlets="$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);$v=[Console]::In.ReadToEnd()|ConvertFrom-Json;$s=New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0;CreateFlags=[uint32]520;EnvironmentVariables=[string[]]$v.environment};$r=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=[string]$v.command;ProcessStartupInformation=$s};@{result=[uint32]$r.ReturnValue;pid=[uint32]$r.ProcessId}|ConvertTo-Json -Compress",
+        )
         keep = {'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'PATH', 'LANG', 'LC_ALL', 'APPDATA', 'LOCALAPPDATA',
                 'COMSPEC', 'SYSTEMDRIVE', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'USERDOMAIN', 'USERDOMAIN_ROAMINGPROFILE',
                 'LOGONSERVER', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'COMMONPROGRAMFILES',
@@ -453,20 +455,22 @@ def mode_run():
         payload = json.dumps(dict(command='cmd.exe /c exit 0', environment=['SystemRoot=' + system])).encode()
         timing, notes = {}, []
 
-        def helper_trial(label, profile, module_path):
-            trial = {key: value for key, value in base.items()
-                     if not (key.upper() == 'PSMODULEPATH' and not module_path)}
-            if profile is not None:
-                for key in [key for key in trial if key.upper() in ('HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA')]:
-                    del trial[key]
-                (profile / 'AppData/Local').mkdir(parents=True, exist_ok=True)
-                (profile / 'AppData/Roaming').mkdir(parents=True, exist_ok=True)
-                trial.update(HOME=str(profile), USERPROFILE=str(profile), LOCALAPPDATA=str(profile / 'AppData/Local'),
-                             APPDATA=str(profile / 'AppData/Roaming'))
+        def helper_trial(name, module_path):
+            label = f'{name}.{module_path}_path'
+            trial = {key: value for key, value in base.items() if key.upper() not in
+                     ('HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA') and (key.upper() != 'PSMODULEPATH' or module_path == 'inherited')}
+            if module_path == 'system':
+                # What the packaged checks give the product.
+                trial['PSMODULEPATH'] = os.path.join(system, 'system32', 'WindowsPowerShell', 'v1.0', 'Modules')
+            profile = short / ('h' + uuid.uuid4().hex[:8])
+            (profile / 'AppData/Local').mkdir(parents=True, exist_ok=True)
+            (profile / 'AppData/Roaming').mkdir(parents=True, exist_ok=True)
+            trial.update(HOME=str(profile), USERPROFILE=str(profile), LOCALAPPDATA=str(profile / 'AppData/Local'),
+                         APPDATA=str(profile / 'AppData/Roaming'))
             started = time.monotonic()
             try:
-                done = subprocess.run([shell, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', helper], input=payload,
-                                      capture_output=True, env=trial, timeout=180, creationflags=0x08000000)
+                done = subprocess.run([shell, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', scripts[name]],
+                                      input=payload, capture_output=True, env=trial, timeout=120, creationflags=0x08000000)
                 code, out, err = done.returncode, done.stdout, done.stderr
             except subprocess.TimeoutExpired as late:
                 code, out, err = 'timeout', late.stdout or b'', late.stderr or b''
@@ -476,12 +480,10 @@ def mode_run():
             notes.append(f'{label} {timing[label]} stdout={out[:300]!r} stderr={err[:1500]!r}')
 
         try:
-            first, second = short / ('h' + uuid.uuid4().hex[:8]), short / ('h' + uuid.uuid4().hex[:8])
-            helper_trial('new_profile_inherited_path', first, True)
-            helper_trial('same_profile_again_inherited_path', first, True)
-            helper_trial('new_profile_no_path', second, False)
-            helper_trial('runner_profile_inherited_path', None, True)
-            helper_trial('runner_profile_no_path', None, False)
+            for name in scripts:
+                helper_trial(name, 'system')
+            helper_trial('helper_without_cmdlets', 'no')
+            helper_trial('helper_without_cmdlets', 'inherited')
         except Exception as error:
             notes.append(repr(error))
         (private / 'helper-timing.log').write_text('\n'.join(notes) + '\n', encoding='utf-8')
