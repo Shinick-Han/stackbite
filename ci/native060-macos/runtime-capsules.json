@@ -1,15 +1,15 @@
 {
  "capsules": [
   {
-   "archive_sha256": "a8cdc4238611cb913592d9112390e73ba07f34ea45ee65e7055a20daed9557ef",
-   "archive_size": 31279308,
-   "asset": "stackbite-runtime-capsule-0.8.2-linux-x86_64-2749b9aa4691.tar.gz",
-   "expanded_bytes": 101342785,
-   "manifest_sha256": "c560d1953cbad7ba018e6dab60ca8cdb820dd84ec78fab5692ef6927cd370466",
+   "archive_sha256": "1143fc569a13a1bd089b6b270358af6fca4b42bb1f346b85fddef01b193f1784",
+   "archive_size": 31387803,
+   "asset": "stackbite-runtime-capsule-0.8.3-linux-x86_64-a4a7534cb326.tar.gz",
+   "expanded_bytes": 101661065,
+   "manifest_sha256": "82599ee013576a84b099a4d0e7d9d427bec911f497caf6fb4634c09f9befc3ed",
    "platform": "linux-x86_64"
   }
  ],
- "commit": "2749b9aa4691eacd5922d2cb7fc8eb2843ab7fcf",
+ "commit": "a4a7534cb3261d698ff654975601152aaa68263c",
  "schema": "stackbite.runtime-capsule-catalog.v1",
- "version": "0.8.2"
+ "version": "0.8.3"
 }

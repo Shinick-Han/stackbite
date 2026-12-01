@@ -1,7 +1,7 @@
 {
   "schema": "stackbite.native060.macos-r5full-pins.v1",
-  "version": "0.8.2",
-  "baseline_version": "0.8.1",
+  "version": "0.8.3",
+  "baseline_version": "0.8.2",
   "platform": "macos-arm64",
   "target": "aarch64-apple-darwin",
   "runner": "macos-26",
@@ -11,10 +11,10 @@
     "repository": "shinick-dev/stackbite",
     "visibility": "private",
     "checkout_path": ".ci-private-source",
-    "commit": "2749b9aa4691eacd5922d2cb7fc8eb2843ab7fcf",
-    "tree": "d8fc8b5d57b3fe70182f5d671c3a29612f096394"
+    "commit": "a4a7534cb3261d698ff654975601152aaa68263c",
+    "tree": "3a9859b571a7cb7e882b9913f877d0cf2fd9e3a5"
   },
-  "source_package_version": "0.8.1",
+  "source_package_version": "0.8.2",
   "toolchain": "1.98.1",
   "msrv": "1.85.1",
   "deployment_target": "13.0",
@@ -28,13 +28,13 @@
     "stackbite-tui"
   ],
   "old123": {
-    "name": "stackbite-0.8.1-macos-arm64-9279e6472871.tar.gz",
-    "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.1/stackbite-0.8.1-macos-arm64-9279e6472871.tar.gz",
-    "sha256": "9bf9299742877cdd04ef7d871d5c470fb7c4396636a34e34c11a8839b4d62ccd",
-    "size": 30075978,
-    "version": "0.8.1",
-    "commit": "9279e6472871287405cbef80c3d79241ef5c92e9",
-    "source_tree": "fb50d710d3b1e96df43817beb82875ec954be5f5"
+    "name": "stackbite-0.8.2-macos-arm64-2749b9aa4691.tar.gz",
+    "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.2/stackbite-0.8.2-macos-arm64-2749b9aa4691.tar.gz",
+    "sha256": "dd95ca44ff9f86282a208e4faeca18d73505420234803ee51d9c7fb15a9e6c81",
+    "size": 30069146,
+    "version": "0.8.2",
+    "commit": "2749b9aa4691eacd5922d2cb7fc8eb2843ab7fcf",
+    "source_tree": "d8fc8b5d57b3fe70182f5d671c3a29612f096394"
   },
   "core": {
     "directory": "private_pty/_native/terminal-core",
@@ -83,7 +83,7 @@
   },
   "runtime_capsule_catalog": {
     "path": "runtime-capsules.json",
-    "sha256": "a6e1b9c4ab8107a48d136de4f0d950cc0f68e0347cf491cbd7456875951e9942",
+    "sha256": "af8b95b9bc506ff066884b368322606fc37132e475737fd65e3b65e527b1c45f",
     "size": 507
   },
   "placed_wire": {
