@@ -242,6 +242,9 @@ def mode_run():
     archive_name = root_name + ('.zip' if WINDOWS else '.tar.gz')
     shutil.copyfile(HERE / 'update-public.pub', work / 'inputs/update-public.pub')
     if (HERE / 'runtime-capsules.json').is_file():
+        # A release build embeds the released catalog: the bytes here must be the pinned ones.
+        if hashlib.sha256((HERE / 'runtime-capsules.json').read_bytes()).hexdigest() != PIN['catalog_sha256']:
+            raise ValueError('runtime capsule catalog digest')
         shutil.copyfile(HERE / 'runtime-capsules.json', work / 'inputs/runtime-capsules.json')
     env = clean(os.environ)
     python = sys.executable
