@@ -29,7 +29,7 @@ You can also download a native archive from the
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
 (Linux, macOS). That route needs neither Node.js nor Python.
 
-Current release: **0.8.4**
+Current release: **0.8.5**
 
 | Platform | Runtime |
 | --- | --- |
@@ -37,10 +37,10 @@ Current release: **0.8.4**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Stays on `stackbite@0.8.3` (Apple Silicon and Intel, macOS 13+) |
 
-The three 0.8.4 bundles (Windows x64, Linux x86_64 and Linux ARM64) are built
-from runtime source `f0539f4b51af`. macOS and Windows ARM64 users stay on
+The three 0.8.5 bundles (Windows x64, Linux x86_64 and Linux ARM64) are built
+from runtime source `0ea91a18197c`. macOS and Windows ARM64 users stay on
 `npm install --global stackbite@0.8.3`. Alpine/musl bundles are not supplied. The
-[0.8.4 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.4)
+[0.8.5 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.5)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.

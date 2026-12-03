@@ -1,5 +1,5 @@
 #!/bin/sh
-# StackBite 0.8.4, source commit f0539f4b51af8413aa30816a646da952f8d9152a.
+# StackBite 0.8.5, source commit 0ea91a18197c74ed674719df34a7b22122647c07.
 set -eu
 run=yes
 case "${1:-}" in
@@ -11,8 +11,8 @@ esac
 case "$(uname -s):$(uname -m)" in
     Darwin:arm64) url=''; expected=''; root=''; hash=shasum ;;
     Darwin:x86_64) url=''; expected=''; root=''; hash=shasum ;;
-    Linux:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.4/stackbite-0.8.4-linux-x86_64-f0539f4b51af.tar.gz'; expected='65bdf7299540f17287b67ff2cbe8e5780aaedb95e4a7b0d0f4b7ae5791c29e73'; root='stackbite-0.8.4-linux-x86_64-f0539f4b51af'; hash=sha256sum ;;
-    Linux:aarch64|Linux:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.4/stackbite-0.8.4-linux-arm64-f0539f4b51af.tar.gz'; expected='bf31ae43452daf427194112dac71cf9290c06bfa7b09a5b72e02c1d8633a662b'; root='stackbite-0.8.4-linux-arm64-f0539f4b51af'; hash=sha256sum ;;
+    Linux:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.5/stackbite-0.8.5-linux-x86_64-0ea91a18197c.tar.gz'; expected='6c5067b81aa4d54ba8e8c696d7cd5ede865a9c3a4ab16edf0a7df7026677403a'; root='stackbite-0.8.5-linux-x86_64-0ea91a18197c'; hash=sha256sum ;;
+    Linux:aarch64|Linux:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.8.5/stackbite-0.8.5-linux-arm64-0ea91a18197c.tar.gz'; expected='1c5e60cea389dcf673e6dc6e1cf32725022087d76c3d1051537cf825ae1759df'; root='stackbite-0.8.5-linux-arm64-0ea91a18197c'; hash=sha256sum ;;
     *) echo 'StackBite supports macOS arm64/x86_64 and Linux x86_64/arm64.' >&2; exit 1 ;;
 esac
 [ -n "$url" ] || { echo 'This installer has no reviewed release pin for this architecture.' >&2; exit 1; }
@@ -20,7 +20,7 @@ stage=$(mktemp -d "${TMPDIR:-/tmp}/stackbite-install.XXXXXXXX")
 cleanup() { rm -rf "$stage"; }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-printf 'Installing StackBite 0.8.4...\n'
+printf 'Installing StackBite 0.8.5...\n'
 curl -fsSL "$url" -o "$stage/archive.tar.gz"
 if [ "$hash" = shasum ]; then
     actual=$(shasum -a 256 "$stage/archive.tar.gz")
