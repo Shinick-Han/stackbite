@@ -1,7 +1,8 @@
 # StackBite through npm and npx
 
-StackBite 0.8.3 supplies Windows x64/ARM64, Linux x64/ARM64 with glibc 2.28 or newer,
-and native Apple Silicon and Intel runtimes for macOS 13 or newer.
+StackBite 0.8.4 supplies Windows x64, Linux x64 and Linux ARM64 with glibc 2.28 or newer.
+macOS (Apple Silicon and Intel, macOS 13+) and Windows ARM64 stay on
+`npm install --global stackbite@0.8.3`.
 Node.js 20 or newer is required.
 The current [Node.js LTS](https://nodejs.org/en/download) is recommended.
 musl/Alpine Linux builds are not supplied. Python installation and compilation
@@ -90,11 +91,12 @@ which is not native Intel qualification. Developer ID signing and notarization a
 
 ## Remote execution hosts
 
-The installed app can prepare a verified runtime capsule on a Linux x86_64
-(glibc 2.28+) SSH host from **Menu → Connections** (Setup or Test), so that host
-runs Seats without a full StackBite installation. The capsule is pinned by the
-same release as this package. Authentication stays native OpenSSH; no passwords
-are stored. Windows execution hosts cannot run the capsule.
+The installed app can connect to a Linux x86_64 or ARM64 SSH host from
+**Menu → Connections** (Add → Connect) using a small static relay shipped in
+this package, so that host runs Seats over one SSH session without a full
+StackBite installation. Authentication stays native OpenSSH; no passwords are
+stored. The relay runs on Linux only; macOS and Windows execution hosts are not
+supported.
 
 ## Update and remove
 
@@ -111,7 +113,7 @@ download a private verified copy of the pinned runtime for that command only
 and run it instead of the damaged one. This needs access to GitHub release
 downloads; without it the command stops and nothing is run or removed. Removal
 removes the verified global StackBite npm registration,
-command shims and the owned local capsule cache. npm itself, unrelated packages,
+command shims and any connected host relays. npm itself, unrelated packages,
 shared prefix directories and npx caches remain.
 
 ## Direct GitHub package

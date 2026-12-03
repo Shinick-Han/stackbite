@@ -25,17 +25,19 @@ Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 압축 파일을 받아 **전체를 해제**한 뒤 `stackbite.exe`(Windows) 또는 `./stackbite`
 (Linux·macOS)로 실행할 수도 있습니다. 이 경로는 Node.js와 Python이 모두 필요 없습니다.
 
-현재 버전: **0.8.3**
+현재 버전: **0.8.4**
 
 | Platform | Runtime |
 | --- | --- |
-| Windows | x64·ARM64 |
+| Windows | x64 (Windows ARM64는 `stackbite@0.8.3` 유지) |
 | Linux | x86_64·ARM64, GLIBC 2.28 이상 |
-| macOS | Apple Silicon·Intel, macOS 13 이상 |
+| macOS | `stackbite@0.8.3` 유지 (Apple Silicon·Intel, macOS 13 이상) |
 
-여섯 배포본은 runtime source `a4a7534cb326`로 빌드합니다. Alpine/musl
+0.8.4의 세 배포본(Windows x64·Linux x86_64·Linux ARM64)은 runtime source
+`f0539f4b51af`로 빌드합니다. macOS와 Windows ARM64는
+`npm install --global stackbite@0.8.3`을 사용합니다. Alpine/musl
 배포본은 제공하지 않습니다. 배포 파일, 실제 검사 범위와 아직 검증하지 않은 항목은
-[0.8.3 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.3)에 있습니다.
+[0.8.4 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.4)에 있습니다.
 오프라인 검사, 복구, Mac 아키텍처 선택, 제거는
 [npm 안내](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)(영문)를 봅니다.
 
@@ -52,23 +54,23 @@ Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 
 ## 원격 실행 host
 
-**Menu → Connections**에서 SSH 연결을 관리하고(Add, Edit, Test, Pin, Setup,
-Disconnect, Forget) **Run on**으로 실행 host를 고릅니다. provider 설치·로그인·작업
-폴더는 그 host에 속합니다.
+**Menu → Connections**에서 SSH 연결을 관리하고(Add, Connect, Disconnect, Edit,
+Forget) **Run on**으로 실행 host를 고릅니다. provider 설치·로그인·작업 폴더는 그
+host에 속합니다.
 
-- **Setup**·**Test**가 Linux x86_64(GLIBC 2.28 이상) host에 검증된 작은 runtime
-  capsule을 준비합니다. 그 host는 StackBite 전체 설치 없이 원격 Seat를 실행합니다.
-  capsule은 이 앱의 release가 고정하며, 필요할 때 내려받아 검사하고 재사용합니다.
-  이미 설치형 StackBite로 설정한 host는 그 연결을 유지합니다.
-- 원격 Seat 상태는 묶어서 조회하며, SSH 세션을 추가로 열지 않고 기존 연결을 씁니다.
-- 쓰지 않는 capsule cache 파일은 유휴 상태에서 제한된 양만큼 정리합니다. 소유를
-  증명할 수 없는 파일과 Windows·NFS·식별되지 않은 파일시스템의 파일은 남깁니다.
-- 연결할 수 없는 host를 **Forget**하면 로컬에서 완료하고, 그 host의 자격 회수는
-  연결할 수 있을 때까지 대기 상태로 남깁니다.
+- **Add**는 host 이름과 SSH 대상을 저장하고, **Connect**는 로그인한 뒤 Linux
+  x86_64 또는 ARM64 host에 작은 정적 relay를 올립니다. relay는 이 앱의 패키지에
+  들어 있으며, host에는 StackBite를 설치하지 않습니다. 이미 설치형 StackBite로
+  설정한 host는 그 연결을 유지합니다.
+- 한 host의 Seat는 SSH 세션 하나를 함께 씁니다. 연결이 끊겨도 Seat는 host에서
+  계속 실행되며, 끊긴 Seat에는 **Enter: Connect**가 표시됩니다.
+- **Forget**은 그 host의 Seat를 끝내고 host에서 relay를 지웁니다. 연결할 수 없는
+  host는 로컬에서 완료하고, 나중에 host를 정리할 `ssh` 명령을 보여 줍니다.
 - 인증은 기존 native OpenSSH(SSH config, agent, key, known_hosts)를 그대로 씁니다.
-  비밀번호 저장이나 새 비밀번호 기능은 추가하지 않습니다.
-- Windows 실행 host에서는 capsule을 실행할 수 없으며, 아무것도 실행하기 전에
-  거부합니다. Windows는 controller로 계속 지원합니다.
+  프롬프트와 로그인 안내(브라우저 URL 등)는 Connect 화면에 나타납니다. 비밀번호
+  저장이나 새 비밀번호 기능은 추가하지 않습니다.
+- relay는 Linux에서만 실행되며, macOS·Windows 실행 host는 지원하지 않습니다.
+  Windows를 포함한 지원 플랫폼은 모두 controller로 쓸 수 있습니다.
 
 공유 저장소만으로는 컴퓨터가 연결되지 않습니다. 터미널 명령은 `stackbite remote --help`를
 참고합니다.
@@ -153,8 +155,8 @@ npm 설치는 npm으로, 네이티브 설치는 `stackbite update`로 업데이�
 management 활성화, Seat 엔진 이동은 별개 단계이며 실행 중인 CLI는 명시적인 Stop·Resume
 전까지 이전 엔진을 유지할 수 있습니다. `stackbite restart`는 Room 서비스를 복구하고
 Room·Seat 정의를 유지합니다. 재부팅하면 프로세스 메모리는 남지 않으며, 대화 재개는
-provider에 따라 다릅니다. 전체 uninstall은 소유한 로컬 capsule cache도 정리하고,
-`--keep-data`는 제품 데이터를 남깁니다.
+provider에 따라 다릅니다. 전체 uninstall은 원격 Seat도 끝내고 연결 가능한 host에서
+relay를 지우며, `--keep-data`는 제품 데이터를 남깁니다.
 
 ## 소스와 라이선스
 

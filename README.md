@@ -1,15 +1,17 @@
 # StackBite
 
-A terminal workspace for shells and AI coding agents, organized into Rooms and
-Seats. The app is a Rust-native launcher, Room service, terminal owner and TUI;
-no Python is needed to run it.
+**A terminal workspace for shells and AI coding agents.**
 
-Current release: **0.8.3** · [Release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.3) · [All releases](https://github.com/Shinick-Han/stackbite/releases) · [한국어](https://github.com/Shinick-Han/stackbite/blob/main/README.ko.md) · [Issues](https://github.com/Shinick-Han/stackbite/issues)
+Run terminals side by side, organize them into Rooms, and let agents collaborate
+through a shared CLI. StackBite is a standalone Rust application for Windows,
+Linux and macOS. No Python installation is needed to run it.
+
+[Install](#install) · [Remote hosts](#remote-execution-hosts) · [한국어](https://github.com/Shinick-Han/stackbite/blob/main/README.ko.md) · [Releases](https://github.com/Shinick-Han/stackbite/releases/latest) · [License](https://github.com/Shinick-Han/stackbite/blob/main/LICENSE)
 
 ## Install
 
 Install the current [Node.js LTS](https://nodejs.org/en/download) (Node.js 20 or
-later), open a new terminal and run:
+later is required), open a new terminal, and run:
 
 ```sh
 npm install --global stackbite@latest
@@ -17,38 +19,110 @@ stackbite setup
 stackbite
 ```
 
-The npm package is a small launcher. `setup` downloads and verifies its pinned
-native bundle without opening the app; the first launch also prepares it if
-needed, and later launches reuse the verified copy. `npx --yes stackbite@latest`
-runs it once. Install and sign in to your provider CLIs separately.
+`setup` downloads and verifies the pinned native runtime without opening the app.
+If you skip it, the first launch prepares the runtime; later launches reuse the
+verified copy. For a single run, use `npx --yes stackbite@latest`. Install and
+sign in to provider CLIs such as Codex or Claude separately.
 
-Without Node.js, download a native bundle from the
+You can also download a native archive from the
 [latest release](https://github.com/Shinick-Han/stackbite/releases/latest),
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
-(Linux, macOS).
+(Linux, macOS). That route needs neither Node.js nor Python.
 
-| Platform | 0.8.3 bundle |
+Current release: **0.8.4**
+
+| Platform | Runtime |
 | --- | --- |
-| Windows | x64 and ARM64 |
+| Windows | x64 (Windows ARM64 stays on `stackbite@0.8.3`) |
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
-| macOS | Apple Silicon and Intel, macOS 13+ |
+| macOS | Stays on `stackbite@0.8.3` (Apple Silicon and Intel, macOS 13+) |
 
-musl/Alpine bundles are not provided. npm details:
-[packaging/npm/README.md](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md).
+The three 0.8.4 bundles (Windows x64, Linux x86_64 and Linux ARM64) are built
+from runtime source `f0539f4b51af`. macOS and Windows ARM64 users stay on
+`npm install --global stackbite@0.8.3`. Alpine/musl bundles are not supplied. The
+[0.8.4 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.4)
+list the assets, the checks performed and what remains unverified. The
+[npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
+covers offline checks, repair, Mac architecture selection and removal.
 
-## Use
+## Your workspace
 
-Start `stackbite` in a project directory. The sidebar switches between **Rooms**
-(Rooms and Seats) and **Files** (bounded read-only Preview). **Menu** opens
-actions and settings. Closing the window leaves native-owned work running; Room
-and Seat definitions and saved records persist, and conversation resume depends
-on the provider.
+Start `stackbite` in a project directory. A **Room** groups a working directory,
+a shared objective and **Seats**. Each Seat runs a shell or an installed CLI.
 
-Press `Ctrl+B`, release it, then `?` for Help. `w` opens a new Room, `c` a new
-Seat, `f` focuses the list and `q` closes the window while keeping Seats running.
-Change keys in **Settings → Keyboard shortcuts**.
+- Create Rooms and Seats from **Menu**. Enter in **New Seat** opens a shell.
+- Split terminals, click to focus, and drag dividers to resize.
+- Switch the sidebar between **Rooms** and **Files**. Files is a bounded,
+  read-only preview of the selected Room server's filesystem.
+- Close the window while native-owned work continues, then reconnect later.
 
-## Coordinate workers
+## Remote execution hosts
+
+Configure SSH connections in **Menu → Connections** (Add, Connect, Disconnect,
+Edit, Forget) and choose an execution host with **Run on**. Provider
+installation, login and working directories belong to that host.
+
+- **Add** saves the host's name and SSH destination; **Connect** signs in and
+  places a small static relay on a Linux x86_64 or ARM64 host. The relay ships in
+  this app's package and the host needs no StackBite installation. Hosts already
+  set up with an installed StackBite keep that binding.
+- All Seats on a host share one SSH session. Seats keep running on the host while
+  the link is down; a disconnected Seat shows **Enter: Connect**.
+- **Forget** ends the host's Seats and removes the relay from the host. For an
+  unreachable host it completes locally and shows the `ssh` command that cleans
+  the host later.
+- Authentication stays native OpenSSH: your SSH config, agent, keys and
+  known_hosts. Prompts and sign-in messages, such as a browser URL, appear in the
+  Connect view. StackBite adds no password storage and no new password feature.
+- The relay runs only on Linux; macOS and Windows execution hosts are not
+  supported. Every supported platform, including Windows, can be the controller.
+
+Shared storage alone does not connect machines. Use `stackbite remote --help`
+for terminal commands.
+
+## Keyboard shortcuts
+
+**Press Ctrl+B, release it, then press a key.**
+
+| Key | Action |
+| --- | --- |
+| `w` | New Room |
+| `c` | New Seat |
+| `n` | Find Room or Seat |
+| `f` | Focus list |
+| `%` / `"` | Split right / down |
+| `o` | Focus next pane |
+| `z` | Zoom or restore pane |
+| `[` | Find and copy text |
+| `s` | Settings |
+| `?` | Help |
+| `q` | Close window; keep Seats running |
+
+Press Ctrl+B twice to send one Ctrl+B to the CLI. Change shortcuts in
+**Settings → Keyboard shortcuts**; Help (`Ctrl+B`, `?`) shows the current keys.
+
+## Agent collaboration
+
+When a worker Seat waits at a permission prompt or for other input, StackBite
+submits a short notice to the lead Seat once the lead's current turn has ended.
+It does not interrupt a turn in progress. A lead Seat can also run
+`stackbite-room inbox --wait --state attention --output summary` to learn
+which worker needs input. An `approval` notification identifies a permission
+prompt. The operator answers it in the worker CLI.
+
+Inside a Seat, agents use the same `stackbite-room` interface:
+
+```sh
+stackbite-room context --output summary
+stackbite-room ready --output summary
+stackbite-room seats --output summary
+stackbite-room report --state progress --message "Reviewing changes" --output summary
+stackbite-room start --help
+```
+
+Context includes the assignment, scope, acceptance criteria and `report_to`.
+`ready` acknowledges receipt; it is not completion evidence. Provider-specific
+permissions, hooks and completion evidence remain explicit.
 
 From the lead Seat, send an assignment and wait for reports. Replace A_KEY and B_KEY with the worker keys from `stackbite-room seats`.
 
@@ -71,45 +145,39 @@ From the worker Seat, submit the result with `stackbite-room report --state comp
   the worker. At its next prompt, use the same task file and request ID.
 - A `completed` report and an observed idle screen are not verified completion.
   Only `native_completed` and `native_failed` are exact completion receipts.
-- When a worker Seat waits at a permission prompt or for other input, StackBite
-  submits a short notice to the lead Seat once the lead's current turn has ended.
-  `stackbite-room inbox --wait --state attention --output summary` also lists the
-  waiting workers. Answer a permission prompt in the worker CLI.
 
-## Remote execution hosts
+Automation uses the native CLI and the authenticated Room HTTP API, by default at
+`http://127.0.0.1:8090` (override with `STACKBITE_ROOM_BRIDGE_URL`). Read the token
+from the existing state location and send it in the `X-Office-Token` header; never
+put the token value into prompts or logs.
 
-In **Menu → Connections**, **Setup** and **Test** prepare a small, verified runtime
-capsule on a Linux x86_64 (GLIBC 2.28+) SSH host, so it runs remote Seats without
-a full StackBite installation. Choose the host with **Run on**. Remote status is
-batched over existing connections, unused capsule files are pruned in bounded idle
-passes, and **Forget** of an unreachable host keeps its credential removal pending
-until the host is reachable. Authentication is native OpenSSH; StackBite stores no
-passwords. Windows execution hosts cannot run the capsule.
-
-## Update and maintenance
+## Updates and recovery
 
 ```sh
-stackbite --version
-stackbite --status
+npm install --global stackbite@latest
+stackbite setup
 stackbite update --check
-stackbite update
 stackbite restart
-stackbite stop --preview
 stackbite uninstall --preview
 ```
 
-Update npm installations with `npm install --global stackbite@latest`. Installing
-and activating an update are separate steps; running CLIs stay on their engine
-until an explicit Stop and Resume. `restart` recovers the local Room service and
-keeps definitions and records. `stackbite --help`, `stackbite remote --help` and
-`stackbite agent --help` describe all commands.
+Update npm installations with npm; native installations use `stackbite update`.
+Installation, management activation and Seat engine migration are separate steps:
+running CLIs can keep an older engine until an explicit Stop and Resume.
+`stackbite restart` recovers the Room service and keeps Room and Seat definitions.
+A reboot does not preserve process memory, and conversation resume depends on the
+provider. A full uninstall also ends remote Seats and removes the relay from
+reachable hosts; `--keep-data` keeps product data.
 
-## Distribution and license
+## Source and license
 
-This repository distributes the npm launcher, installers and signed native release
-artifacts. The first-party source is private. StackBite 0.5.122 and later is
-licensed under the
-[StackBite License](https://github.com/Shinick-Han/stackbite/blob/main/LICENSE);
-releases 0.5.121 and earlier keep their MIT License. Bundled dependencies retain
-their own licenses and notices. Each release's notes state its actual platform
-validation and known limits.
+StackBite 0.5.122 and later is proprietary software under the
+[StackBite License](https://github.com/Shinick-Han/stackbite/blob/main/LICENSE).
+Unmodified binary releases may be used for personal and internal business use at
+no charge; modifying or redistributing first-party source requires permission.
+Releases through 0.5.121 published under the MIT License remain MIT for those
+copies. Third-party code keeps its original licenses and notices.
+
+The first-party source repository is private. Public binaries and issue tracking:
+[releases](https://github.com/Shinick-Han/stackbite/releases) and
+[issues](https://github.com/Shinick-Han/stackbite/issues).
