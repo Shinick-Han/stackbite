@@ -29,18 +29,19 @@ You can also download a native archive from the
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
 (Linux, macOS). That route needs neither Node.js nor Python.
 
-Current release: **0.8.5**
+Current release: **0.8.6**
 
 | Platform | Runtime |
 | --- | --- |
 | Windows | x64 (Windows ARM64 stays on `stackbite@0.8.3`) |
-| Linux | x86_64 and ARM64, GLIBC 2.28+ |
+| Linux | x86_64, GLIBC 2.28+ (Linux ARM64 stays on `stackbite@0.8.5`) |
 | macOS | Stays on `stackbite@0.8.3` (Apple Silicon and Intel, macOS 13+) |
 
-The three 0.8.5 bundles (Windows x64, Linux x86_64 and Linux ARM64) are built
-from runtime source `0ea91a18197c`. macOS and Windows ARM64 users stay on
+The two 0.8.6 bundles (Windows x64 and Linux x86_64) are built from runtime
+source `7f81d87ab2f6`. Linux ARM64 users stay on
+`npm install --global stackbite@0.8.5`; macOS and Windows ARM64 users stay on
 `npm install --global stackbite@0.8.3`. Alpine/musl bundles are not supplied. The
-[0.8.5 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.5)
+[0.8.6 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.6)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
@@ -64,8 +65,7 @@ installation, login and working directories belong to that host.
 
 - **Add** saves the host's name and SSH destination; **Connect** signs in and
   places a small static relay on a Linux x86_64 or ARM64 host. The relay ships in
-  this app's package and the host needs no StackBite installation. Hosts already
-  set up with an installed StackBite keep that binding.
+  this app's package and the host needs no StackBite installation.
 - All Seats on a host share one SSH session. Seats keep running on the host while
   the link is down; a disconnected Seat shows **Enter: Connect**.
 - **Forget** ends the host's Seats and removes the relay from the host. For an
@@ -77,8 +77,8 @@ installation, login and working directories belong to that host.
 - The relay runs only on Linux; macOS and Windows execution hosts are not
   supported. Every supported platform, including Windows, can be the controller.
 
-Shared storage alone does not connect machines. Use `stackbite remote --help`
-for terminal commands.
+Shared storage alone does not connect machines. Manage SSH connections in
+**Menu → Connections**.
 
 ## Keyboard shortcuts
 

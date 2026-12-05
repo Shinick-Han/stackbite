@@ -1,35 +1,26 @@
 {
   "schema": 1,
-  "version": "0.8.5",
-  "commit": "0ea91a18197c74ed674719df34a7b22122647c07",
+  "version": "0.8.6",
+  "commit": "7f81d87ab2f624cfe35b44477e56de66db9c7f9a",
   "repository": "Shinick-Han/stackbite",
   "platforms": {
     "win32-x64": {
-      "asset": "stackbite-0.8.5-windows-x64-0ea91a18197c.zip",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.5/stackbite-0.8.5-windows-x64-0ea91a18197c.zip",
-      "sha256": "7341898806f05b54ea2417363deb56ecfdf04c64ca13a28e37abb271a5e6149b",
-      "size": 32663397,
-      "root": "stackbite-0.8.5-windows-x64-0ea91a18197c",
-      "manifestSha256": "24d5298c2a7c20670911a724808a61d1f9b13676ccfb71d8d04f62ebdd00673f",
-      "metadataSha256": "736b45f7d5f4c2e78eacf8dcf14978ae7383f73aa840145ebf42b0c17bcc43aa"
+      "asset": "stackbite-0.8.6-windows-x64-7f81d87ab2f6.zip",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.6/stackbite-0.8.6-windows-x64-7f81d87ab2f6.zip",
+      "sha256": "8c4ad0b663a25f2996052503f7030153cecddd6d4bf35abce2be6fcae34b8e56",
+      "size": 25943361,
+      "root": "stackbite-0.8.6-windows-x64-7f81d87ab2f6",
+      "manifestSha256": "d2446d55cc71601af7a2f15e82a90353115b24513cf68f4272d3d44da828ca73",
+      "metadataSha256": "c5e9076653cbac93414531185642ff69fd164f9f9e26faf41579a1192d55df8b"
     },
     "linux-x64": {
-      "asset": "stackbite-0.8.5-linux-x86_64-0ea91a18197c.tar.gz",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.5/stackbite-0.8.5-linux-x86_64-0ea91a18197c.tar.gz",
-      "sha256": "6c5067b81aa4d54ba8e8c696d7cd5ede865a9c3a4ab16edf0a7df7026677403a",
-      "size": 37056737,
-      "root": "stackbite-0.8.5-linux-x86_64-0ea91a18197c",
-      "manifestSha256": "d9ed351f4633f36f09ac5bdbe074dcdde8ebf9e0a0f4a42adf62b477880016ab",
-      "metadataSha256": "a3af58d0db09d70ef8c508436d5b13f245bdb4e848dc0ff1363c2cd3d38aecb9"
-    },
-    "linux-arm64": {
-      "asset": "stackbite-0.8.5-linux-arm64-0ea91a18197c.tar.gz",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.5/stackbite-0.8.5-linux-arm64-0ea91a18197c.tar.gz",
-      "sha256": "1c5e60cea389dcf673e6dc6e1cf32725022087d76c3d1051537cf825ae1759df",
-      "size": 35277258,
-      "root": "stackbite-0.8.5-linux-arm64-0ea91a18197c",
-      "manifestSha256": "ef9a045fdfeec7b7b9aaf3c4511e20bcfc6bb0608ff331dae653050507162918",
-      "metadataSha256": "c3e8c5f200ad990c1bf6c87d29abcc0301f69b79e22611ed75e0dd25e68c7800"
+      "asset": "stackbite-0.8.6-linux-x86_64-7f81d87ab2f6.tar.gz",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.6/stackbite-0.8.6-linux-x86_64-7f81d87ab2f6.tar.gz",
+      "sha256": "da3bc75ad017b589dbac1bb21c2325280d7544533a6f14ebbb1d7bdfab9660fd",
+      "size": 29529505,
+      "root": "stackbite-0.8.6-linux-x86_64-7f81d87ab2f6",
+      "manifestSha256": "2be518328a0690ac00bdc1ffd14690fc4bd72fe1bcd977cad7d9a2d1a4d0630b",
+      "metadataSha256": "221ca962963b47277ca4033b91bb00f338ea2a9a828845b909299e93e3d92534"
     }
   }
 }

@@ -1,6 +1,7 @@
 # StackBite through npm and npx
 
-StackBite 0.8.5 supplies Windows x64, Linux x64 and Linux ARM64 with glibc 2.28 or newer.
+StackBite 0.8.6 supplies Windows x64 and Linux x64 with glibc 2.28 or newer.
+Linux ARM64 stays on `npm install --global stackbite@0.8.5`.
 macOS (Apple Silicon and Intel, macOS 13+) and Windows ARM64 stay on
 `npm install --global stackbite@0.8.3`.
 Node.js 20 or newer is required.
