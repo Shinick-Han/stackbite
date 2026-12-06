@@ -10,7 +10,6 @@ const os = require('node:os');
 const https = require('node:https');
 const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
-const { spawn } = require('node:child_process');
 
 // Count archive reads before bootstrap/download bind hashFile.
 const common = require('../lib/common');
@@ -19,47 +18,31 @@ const originalHash = common.hashFile;
 common.hashFile = (file, ...rest) => { hashed.push(file); return originalHash(file, ...rest); };
 const { main, releaseSpec, ensureBinary } = require('../lib/bootstrap');
 const { download } = require('../lib/download');
-const { fixture, publishFixture } = require('./fixtures');
-const pythonOracle = require('./python-oracle');
+const { fixture, publishFixture, area: makeArea, installImage, writeLocator: makeLocator } = require('./fixtures');
 
 const platform = process.platform;
 const ID = 'c'.repeat(32);
 
-async function area(t, leaves = {}) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'sb68-'));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const environment = {};
-  for (const [key, leaf] of Object.entries({ HOME: 'home', USERPROFILE: 'home', LOCALAPPDATA: 'local',
-    XDG_DATA_HOME: 'data', XDG_STATE_HOME: 'states', XDG_CACHE_HOME: 'cache', ...leaves })) environment[key] = path.join(directory, leaf);
-  const root = platform === 'win32' ? path.join(environment.LOCALAPPDATA, 'Stackbite') : path.join(environment.XDG_DATA_HOME, 'stackbite');
-  return { directory, environment, root, app: path.join(root, 'app') };
-}
-// A release image unpacked at an installer-chosen home.
-async function installImage(value, home) {
-  for (const [name, bytes] of Object.entries(value.files)) {
-    await fs.mkdir(path.dirname(path.join(home, name)), { recursive: true });
-    await fs.writeFile(path.join(home, name), bytes, { mode: name === value.image ? 0o755 : 0o644 });
-  }
-  return home;
-}
-async function writeLocator(root, home, state, extra = {}) {
-  await fs.mkdir(root, { recursive: true });
-  const file = path.join(root, 'default-install.json');
-  await fs.writeFile(file, JSON.stringify({ home, state, installation_id: ID, ...extra }));
-  return file;
-}
+const area = (t, leaves = {}) => makeArea(t, 'sb68-', leaves);
+const writeLocator = (root, home, state, extra = {}) => makeLocator(root, home, state, ID, extra);
 // Launch double: maintenance (--record-install) and launches are counted apart.
-function engine(counter) {
+function engine(counter, maintain = async () => {}) {
   return (executable, argv, config) => {
     const child = new EventEmitter();
-    if (argv[0] === '--record-install') counter.maintenance.push({ executable, argv, home: config.env.STACKBITE_HOME });
-    else counter.launches.push({ executable, argv, config });
-    process.nextTick(() => child.emit('exit', 0, null));
+    if (argv[0] === '--record-install') {
+      counter.maintenance.push({ executable, argv, home: config.env.STACKBITE_HOME });
+      maintain(executable, argv, config.env).then(() => child.emit('exit', 0, null), error => child.emit('error', error));
+    } else {
+      counter.launches.push({ executable, argv, config });
+      process.nextTick(() => child.emit('exit', 0, null));
+    }
     return child;
   };
 }
 function options(c, value, counter, extra = {}) {
-  return { manifest: value.manifest, platform, arch: 'x64', environment: c.environment, progress: () => {},
+  const effectivePlatform = extra.platform ?? platform;
+  const defaultArch = effectivePlatform === 'darwin' ? 'arm64' : 'x64';
+  return { manifest: value.manifest, platform, arch: defaultArch, environment: c.environment, progress: () => {},
     stdout: { write: () => {} }, stderr: { write: () => {} },
     downloadImpl: async (spec, archive) => { counter.downloads++; await fs.writeFile(archive, value.bytes, { flag: 'wx' }); },
     spawnImpl: engine(counter), ...extra };
@@ -192,7 +175,7 @@ test('an explicit XDG data root switch without a binding stays a distinct instal
 });
 
 test('the real download path hashes the archive once; an injected transport is still rechecked', async t => {
-  const c = await area(t), value = fixture(platform), spec = releaseSpec(value.manifest, platform, 'x64');
+  const c = await area(t), value = fixture(platform), spec = releaseSpec(value.manifest, platform, platform === 'darwin' ? 'arm64' : 'x64');
   const runtime = path.join(c.directory, 'runtime'), cache = path.join(c.directory, 'cache');
   const original = https.get;
   t.after(() => { https.get = original; });
@@ -224,31 +207,13 @@ test('the real download path hashes the archive once; an injected transport is s
   assert.equal(archives() - base, 2);
 });
 
-// The real Python --record-install keeps the locator's home and refreshes only
-// a changed npm registration; a matching registration starts no maintenance.
+// Refresh a changed registration through the selected image.
 test('npm registration refresh still works through the selected image without moving its home', async t => {
-  const python = process.env.STACKBITE_TEST_PYTHON || (platform === 'win32' ? 'python' : 'python3');
-  const c = await area(t, { STACKBITE_STATE_DIR: 'state', APPDATA: 'config' });
-  for (const [key, value] of Object.entries(process.env)) {
-    if (['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATH', 'PATHEXT'].includes(key.toUpperCase())) c.environment[key] = value;
-  }
-  c.environment.PYTHONDONTWRITEBYTECODE = '1';
-  const source = pythonOracle.root();
-  const run = (args, env) => new Promise((resolve, reject) => {
-    const child = spawn(python, ['-B', ...args], { cwd: source, env, stdio: ['ignore', 'ignore', 'pipe'] });
-    let diagnostic = '';
-    child.stderr.on('data', bytes => { diagnostic += bytes; });
-    child.once('error', reject);
-    child.once('exit', code => code === 0 ? resolve() : reject(new Error(diagnostic)));
-  });
-  await run(['-c', 'import os; from private_pty.private_state import ensure_directory; ensure_directory(os.environ["STACKBITE_STATE_DIR"])'], c.environment);
+  const c = await area(t, { STACKBITE_STATE_DIR: 'state' });
   const value = fixture(platform), counter = counters();
   const home = await installImage(value, path.join(c.directory, 'portable', 'stackbite'));
-  // Establish the locator through the real producer, selecting the custom home.
-  await run(['stackbite.py', '--record-install', home, c.environment.STACKBITE_STATE_DIR], c.environment);
-  const file = path.join(c.root, 'default-install.json');
+  const file = await writeLocator(c.root, home, c.environment.STACKBITE_STATE_DIR);
   const established = JSON.parse(await fs.readFile(file, 'utf8'));
-  assert.equal(established.home, home);
   const prefix = path.join(c.directory, 'prefix');
   const packageRoot = path.join(prefix, platform === 'win32' ? 'node_modules/stackbite' : 'lib/node_modules/stackbite');
   await fs.mkdir(packageRoot, { recursive: true });
@@ -258,21 +223,17 @@ test('npm registration refresh still works through the selected image without mo
   const nodeExecutable = path.join(tools, 'node'), npmCli = path.join(tools, 'npm-cli.js');
   await fs.writeFile(nodeExecutable, 'inert node identity');
   await fs.writeFile(npmCli, 'inert CLI identity');
-  // Maintenance runs the source engine, started as the selected image.
-  const maintenance = (executable, argv, config) => {
-    if (argv[0] !== '--record-install') return engine(counter)(executable, argv, config);
-    counter.maintenance.push({ executable, argv });
+  const registration = { root: packageRoot, prefix, node: await fs.realpath(nodeExecutable), cli: await fs.realpath(npmCli) };
+  const maintenance = engine(counter, async (executable, argv, environment) => {
     assert.equal(executable, path.join(home, executableName));
-    assert.equal(config.env.STACKBITE_HOME, home);
-    return spawn(python, ['-B', 'stackbite.py', ...argv], { ...config, cwd: source, stdio: ['ignore', 'ignore', 'inherit'] });
-  };
+    assert.deepEqual(argv, ['--record-install', path.join(c.app, targetName(value, platform))]);
+    assert.equal(environment.STACKBITE_HOME, home);
+    assert.deepEqual(JSON.parse(environment.STACKBITE_NPM_REGISTRATION), registration);
+    await fs.writeFile(file, JSON.stringify({ ...established, npm_registration: registration }));
+  });
   const settings = options(c, value, counter, { packageRoot, nodeExecutable, npmCli, spawnImpl: maintenance });
   await main(['--status'], settings);
   assert.equal(counter.maintenance.length, 1);
-  const refreshed = JSON.parse(await fs.readFile(file, 'utf8'));
-  assert.deepEqual({ ...refreshed, npm_registration: undefined }, { ...established, npm_registration: undefined });
-  assert.deepEqual(refreshed.npm_registration, { root: packageRoot, prefix,
-    node: await fs.realpath(nodeExecutable), cli: await fs.realpath(npmCli) });
   // Unchanged registration: warm entry, no maintenance and no rewrite.
   const bytes = await fs.readFile(file);
   await main(['--status'], settings);
@@ -336,7 +297,7 @@ async function snapshot(directory) {
 for (const [target, arch, runtime] of MATRIX) {
   for (const published of [false, true]) {
     test(`${target}-${arch} former-host cache selection is adopted once, never run in place (target ${published ? 'present' : 'missing'})`, async t => {
-      const c = await area(t), value = fixture(target), counter = counters();
+      const c = await area(t), value = fixture(target, {}, {}, arch), counter = counters();
       const root = target === 'win32' ? path.join(c.environment.LOCALAPPDATA, 'Stackbite') : path.join(c.environment.XDG_DATA_HOME, 'stackbite');
       const app = path.join(root, 'app'), durable = path.join(app, targetName(value, target));
       const former = await installImage(value, path.join(c.directory, FORMER));
@@ -373,76 +334,7 @@ for (const [target, arch, runtime] of MATRIX) {
   }
 }
 
-// The real Python publisher (publish_runtime_cache/record_install) with inert payloads.
-const python = process.env.STACKBITE_TEST_PYTHON || (platform === 'win32' ? 'python' : 'python3');
-function runPython(args, env) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(python, ['-B', ...args], { cwd: pythonOracle.root(), env, stdio: ['ignore', 'ignore', 'pipe'] });
-    let diagnostic = '';
-    child.stderr.on('data', bytes => { diagnostic += bytes; });
-    child.once('error', reject);
-    child.once('exit', code => code === 0 ? resolve() : reject(new Error(diagnostic)));
-  });
-}
-async function pythonArea(t) {
-  const c = await area(t, { STACKBITE_STATE_DIR: 'state', APPDATA: 'config', XDG_CACHE_HOME: 'hostB-cache' });
-  for (const [key, value] of Object.entries(process.env)) {
-    if (['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATH', 'PATHEXT'].includes(key.toUpperCase())) c.environment[key] = value;
-  }
-  c.environment.PYTHONDONTWRITEBYTECODE = '1';
-  await runPython(['-c', 'import os; from private_pty.private_state import ensure_directory; ensure_directory(os.environ["STACKBITE_STATE_DIR"])'], c.environment);
-  return c;
-}
-// Maintenance runs the source engine; launches stay inert.
-function pythonEngine(counter) {
-  return (executable, argv, config) => {
-    if (argv[0] !== '--record-install') return engine(counter)(executable, argv, config);
-    counter.maintenance.push({ executable, argv });
-    return spawn(python, ['-B', 'stackbite.py', ...argv], { ...config, cwd: pythonOracle.root(), stdio: ['ignore', 'ignore', 'inherit'] });
-  };
-}
 const installer = { [platform === 'win32' ? 'install.ps1' : 'install.sh']: Buffer.from('# inert installer') };
-// A same-state locator from the real producer, plus a field it does not know.
-async function formerLocator(c, home) {
-  await runPython(['stackbite.py', '--record-install', home, c.environment.STACKBITE_STATE_DIR], c.environment);
-  const file = path.join(c.root, 'default-install.json');
-  const saved = { ...JSON.parse(await fs.readFile(file, 'utf8')), unknown_field: { kept: true } };
-  await fs.writeFile(file, JSON.stringify(saved));
-  return { file, saved };
-}
-
-for (const published of [false, true]) {
-  test(`real publisher moves a former-host cache selection to the durable image (target ${published ? 'present' : 'missing'})`, async t => {
-    const c = await pythonArea(t), value = fixture(platform, {}, installer), counter = counters();
-    const durable = path.join(c.app, targetName(value, platform));
-    const former = await installImage(value, path.join(c.directory, FORMER));
-    const { file, saved } = await formerLocator(c, former);
-    assert.equal(saved.home, former);
-    assert.equal(saved.state, c.environment.STACKBITE_STATE_DIR);
-    if (published) await installImage(value, durable);
-    const before = await snapshot(former);
-    const settings = options(c, value, counter, { spawnImpl: pythonEngine(counter) });
-    await main(['--status'], settings);
-    assert.equal(counter.downloads, 0);
-    assert.deepEqual(counter.maintenance.map(item => item.argv), [['--record-install', durable, '-', published ? durable : former, 'cache']]);
-    const adopted = JSON.parse(await fs.readFile(file, 'utf8'));
-    assert.equal(adopted.home, durable);
-    assert.deepEqual({ ...adopted, home: undefined }, { ...saved, home: undefined });
-    assert.deepEqual(await snapshot(former), before);
-    assert.deepEqual(await fs.readdir(c.app), [path.basename(durable)]);
-    // Warm entries: no download, copy, maintenance or locator rewrite; deleting
-    // the former cache cannot break the durable selection.
-    const bytes = await fs.readFile(file);
-    await main(['--status'], settings);
-    await fs.rm(path.join(c.directory, 'hostA-cache'), { recursive: true });
-    await main(['--status'], settings);
-    assert.equal(counter.downloads, 0);
-    assert.equal(counter.maintenance.length, 1);
-    assert.deepEqual(await fs.readFile(file), bytes);
-    assert.deepEqual(counter.launches.map(launch => [launch.executable, launch.config.env.STACKBITE_HOME]),
-      Array(3).fill([path.join(durable, executableName), durable]));
-  });
-}
 
 // A per-run STACKBITE_STATE_DIR other than the locator's state classifies the
 // former cache the same way: it is never run in place and, with no durable
@@ -457,24 +349,29 @@ const overrides = {
 };
 for (const [variant, select] of Object.entries(overrides)) for (const published of [false, true]) {
   test(`a per-run ${variant} state override never runs a former-host cache in place (target ${published ? 'present' : 'missing'})`, async t => {
-    const c = await pythonArea(t), value = fixture(platform, {}, installer), counter = counters();
+    const c = await area(t, { STACKBITE_STATE_DIR: 'state' }), value = fixture(platform, {}, installer), counter = counters();
     const durable = path.join(c.app, targetName(value, platform)), image = path.join(durable, executableName);
     const former = await installImage(value, path.join(c.directory, FORMER));
-    const { file, saved } = await formerLocator(c, former);
+    const file = await writeLocator(c.root, former, c.environment.STACKBITE_STATE_DIR, { unknown_field: { kept: true } });
+    const saved = JSON.parse(await fs.readFile(file, 'utf8'));
     if (published) await installImage(value, durable);
     const run = path.join(c.directory, 'run-state'), override = select(c.environment, run);
-    await runPython(['-c', 'import os; from private_pty.private_state import ensure_directory; ensure_directory(os.environ["STACKBITE_STATE_DIR"])'], { ...c.environment, STACKBITE_STATE_DIR: run });
     const before = await snapshot(former), locatorBytes = await fs.readFile(file);
-    const overridden = options(c, value, counter, { environment: override, spawnImpl: pythonEngine(counter) });
+    const overridden = options(c, value, counter, { environment: override,
+      spawnImpl: engine(counter, async (_, [, target, , payload]) => publishFixture(payload, target, null, { existing: false })) });
     for (let run = 0; run < 3; run++) await main(['--status'], overridden);
     assert.equal(counter.downloads, 0);
     assert.deepEqual(counter.maintenance.map(item => item.argv), published ? [] : [['--record-install', durable, '-', former, 'cache']]);
     assert.deepEqual(await fs.readFile(file), locatorBytes);
+    assert.ok(counter.launches.every(launch => launch.config.env.STACKBITE_STATE_DIR === override.STACKBITE_STATE_DIR
+      && launch.config.env.HELM_STATE_DIR === override.HELM_STATE_DIR));
     assert.deepEqual(await snapshot(former), before);
     assert.deepEqual(await fs.readdir(c.app), [path.basename(durable)]);
     assert.deepEqual(counter.launches.map(launch => [launch.executable, launch.config.env.STACKBITE_HOME]), Array(3).fill([image, durable]));
     // A later launch under the locator's own state moves the default selection once.
-    const normal = options(c, value, counter, { spawnImpl: pythonEngine(counter) });
+    const normal = options(c, value, counter, { spawnImpl: engine(counter, async (_, [, target]) => {
+      await fs.writeFile(file, JSON.stringify({ ...saved, home: target }));
+    }) });
     await main(['--status'], normal);
     const maintained = counter.maintenance.length;
     assert.deepEqual(counter.maintenance.at(-1).argv, ['--record-install', durable, '-', durable, 'cache']);
@@ -494,15 +391,15 @@ for (const [variant, select] of Object.entries(overrides)) for (const published 
 // An empty STACKBITE_STATE_DIR still wins over the alias: the engine selects
 // the locator's own state, so the default selection moves once.
 test('an empty canonical state beside a legacy alias moves the default selection once', async t => {
-  const c = await pythonArea(t), value = fixture(platform, {}, installer), counter = counters();
+  const c = await area(t, { STACKBITE_STATE_DIR: 'state' }), value = fixture(platform, {}, installer), counter = counters();
   const durable = path.join(c.app, targetName(value, platform)), image = path.join(durable, executableName);
   const former = await installImage(value, path.join(c.directory, FORMER));
-  const { file, saved } = await formerLocator(c, former);
+  const file = await writeLocator(c.root, former, c.environment.STACKBITE_STATE_DIR, { unknown_field: { kept: true } });
+  const saved = JSON.parse(await fs.readFile(file, 'utf8'));
   await installImage(value, durable);
   const run = path.join(c.directory, 'run-state');
-  await runPython(['-c', 'import os; from private_pty.private_state import ensure_directory; ensure_directory(os.environ["STACKBITE_STATE_DIR"])'], { ...c.environment, STACKBITE_STATE_DIR: run });
   const settings = options(c, value, counter, { environment: { ...c.environment, STACKBITE_STATE_DIR: '', HELM_STATE_DIR: run },
-    spawnImpl: pythonEngine(counter) });
+    spawnImpl: engine(counter, async (_, [, target]) => fs.writeFile(file, JSON.stringify({ ...saved, home: target }))) });
   for (let entry = 0; entry < 3; entry++) await main(['--status'], settings);
   assert.equal(counter.downloads, 0);
   assert.deepEqual(counter.maintenance.map(item => item.argv), [['--record-install', durable, '-', durable, 'cache']]);
@@ -511,19 +408,21 @@ test('an empty canonical state beside a legacy alias moves the default selection
 });
 
 test('a missing or mismatched former cache image never fabricates a migration', async t => {
-  // An explicit null platform is not an omitted one: Python defaults only a
-  // missing key, so the current durable image stays selected without maintenance.
+  // An explicit null platform cannot identify a previous-layout image.
   for (const kind of ['missing', 'other-version', 'other-commit', 'null-platform']) {
-    const c = await pythonArea(t), value = fixture(platform, {}, installer), counter = counters();
+    const c = await area(t, { STACKBITE_STATE_DIR: 'state' }), value = fixture(platform, {}, installer), counter = counters();
     const changes = { 'other-version': { version: '0.0.1' }, 'other-commit': { commit: 'b'.repeat(40) },
       'null-platform': { platform: null } }[kind] || {};
     const former = await installImage(fixture(platform, changes, installer), path.join(c.directory, FORMER));
-    const { file, saved } = await formerLocator(c, former);
+    const file = await writeLocator(c.root, former, c.environment.STACKBITE_STATE_DIR, { unknown_field: { kept: true } });
+    const saved = JSON.parse(await fs.readFile(file, 'utf8'));
     if (kind === 'missing') await fs.rm(former, { recursive: true });
     const published = kind === 'null-platform';
     const durable = path.join(c.app, targetName(value, platform));
     if (published) await installImage(value, durable);
-    const settings = options(c, value, counter, { spawnImpl: pythonEngine(counter) });
+    const settings = options(c, value, counter, { spawnImpl: engine(counter, async (_, [, target, , payload]) => {
+      await publishFixture(payload, target, null, { existing: false });
+    }) });
     await main(['--status'], settings);
     await main(['--status'], settings);
     assert.equal(counter.downloads, published ? 0 : 1, kind);

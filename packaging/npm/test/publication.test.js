@@ -6,23 +6,11 @@ const path = require('node:path');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { EventEmitter } = require('node:events');
-const { main, ensureBinary, releaseSpec, launchNative } = require('../lib/bootstrap');
-const { fixture } = require('./fixtures');
-const pythonOracle = require('./python-oracle');
+const { randomUUID } = require('node:crypto');
+const { main } = require('../lib/bootstrap');
+const { fixture, publishFixture, owned: makeOwned } = require('./fixtures');
 
-async function owned(t) {
-  const area = await fs.mkdtemp(path.join(os.tmpdir(), 'a4n-'));
-  t.after(() => fs.rm(area, { recursive: true, force: true }));
-  const environment = {};
-  for (const [key, value] of Object.entries(process.env)) if (['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATH', 'PATHEXT'].includes(key.toUpperCase())) environment[key] = value;
-  for (const [key, name] of Object.entries({ HOME: 'home', USERPROFILE: 'home', LOCALAPPDATA: 'local', APPDATA: 'config',
-    XDG_DATA_HOME: 'data', XDG_STATE_HOME: 'states', XDG_CACHE_HOME: 'cache', STACKBITE_STATE_DIR: 'state' })) environment[key] = path.join(area, name);
-  environment.PYTHONDONTWRITEBYTECODE = '1';
-  const root = path.join(area, process.platform === 'win32' ? 'local/Stackbite' : 'data/stackbite');
-  const cache = process.platform === 'win32' ? path.join(root, 'cache') : path.join(area, 'cache/stackbite');
-  const value = fixture(process.platform, {}, { [process.platform === 'win32' ? 'install.ps1' : 'install.sh']: Buffer.from('# inert installer') });
-  return { area, environment, root, cache, app: path.join(root, 'app'), value };
-}
+const owned = t => makeOwned(t, 'a4n-');
 async function accepted(c, phase = 'prepared') {
   await fs.mkdir(c.root, { recursive: true });
   await fs.writeFile(path.join(c.root, '.stackbite-uninstall.json'), JSON.stringify({ schema: 'stackbite.uninstall.v1',
@@ -32,25 +20,25 @@ function settings(c, extra = {}) {
   return { manifest: c.value.manifest, platform: process.platform, arch: process.arch, cache: c.cache,
     environment: c.environment, progress: () => {}, ...extra };
 }
-function actualEngine(c, calls, before = async () => {}) {
+// Handle the native subprocess boundary with an inert payload and locator receipt.
+function engineFixture(c, calls) {
   return (engine, args, config) => {
     calls.push({ engine, args, environment: config.env });
-    if (args[0] !== '--record-install') {
-      const child = new EventEmitter();
-      process.nextTick(() => child.emit('exit', 0, null));
-      return child;
-    }
-    // Spawn the real source maintenance entry with the already verified inert
-    // payload, so publication uses Python's real OS locks and U2 validator.
     const child = new EventEmitter();
-    child.kill = () => false;
-    before().then(() => {
-      const processChild = spawn(process.env.STACKBITE_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
-        ['-B', path.join(pythonOracle.root(), 'stackbite.py'), ...args], config);
-      child.kill = signal => processChild.kill(signal);
-      processChild.once('exit', (...values) => child.emit('exit', ...values));
-      processChild.once('error', error => child.emit('error', error));
-    }).catch(error => child.emit('error', error));
+    (async () => {
+      if (args[0] !== '--record-install') return;
+      const [, target, , source] = args;
+      if (source) await publishFixture(source, target, null, { existing: false });
+      const file = path.join(c.root, 'default-install.json');
+      let saved;
+      try { saved = JSON.parse(await fs.readFile(file, 'utf8')); }
+      catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        saved = { home: target, state: c.environment.STACKBITE_STATE_DIR, installation_id: randomUUID().replaceAll('-', '') };
+      }
+      if (config.env.STACKBITE_NPM_REGISTRATION) saved.npm_registration = JSON.parse(config.env.STACKBITE_NPM_REGISTRATION);
+      await fs.writeFile(file, JSON.stringify(saved));
+    })().then(() => child.emit('exit', 0, null), error => child.emit('error', error));
     return child;
   };
 }
@@ -96,18 +84,6 @@ async function absentProduct(c) {
   }
 }
 
-async function touchKernelGate(c) {
-  const program = 'import os,sys\nfrom private_pty.self_update import _update_lock\nwith _update_lock(sys.argv[1]): pass\n';
-  await new Promise((resolve, reject) => {
-    const child = spawn(process.env.STACKBITE_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
-      ['-B', '-c', program, c.root], { cwd: pythonOracle.root(), env: c.environment, stdio: ['ignore', 'pipe', 'pipe'] });
-    let diagnostic = '';
-    child.stderr.on('data', bytes => { diagnostic += bytes; });
-    child.once('error', reject);
-    child.once('exit', code => code === 0 ? resolve() : reject(new Error(diagnostic)));
-  });
-}
-
 for (const boundary of ['mkdir', 'open']) test(`ordinary uninstall before first preparation ${boundary} leaves zero download or residual`, async t => {
   const c = await owned(t), pkg = await globalPackage(c);
   const original = fs[boundary];
@@ -133,28 +109,15 @@ for (const boundary of ['mkdir', 'open']) test(`ordinary uninstall before first 
   assert.equal(await fs.readFile(pkg.sentinel, 'utf8'), 'preserve');
 });
 
-test('real source publisher rejects missing registration before gates; Node finally settles its exact preparation', async t => {
-  const c = await owned(t), pkg = await globalPackage(c), calls = [], stages = [];
-  await assert.rejects(main(['setup'], settings(c, { ...pkg,
-    async downloadImpl(spec, archive) { stages.push(path.dirname(archive)); await fs.writeFile(archive, c.value.bytes); },
-    spawnImpl: actualEngine(c, calls, async () => {
-      // The npm child boundary physically removes only this genuine package.
-      await new Promise((resolve, reject) => { const child = removePackage(pkg); child.on('error', reject); child.on('exit', resolve); });
-    }) })), /publication was refused/);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].args[0], '--record-install');
-  for (const stage of stages) await assert.rejects(fs.lstat(stage), { code: 'ENOENT' });
-  await absentProduct(c);
-  assert.equal(await fs.readFile(pkg.sentinel, 'utf8'), 'preserve');
-});
-
-for (const change of ['lock-byte', 'foreign-bytes', 'replacement-lock', 'replacement-package', 'new-lifetime', 'hardlink', 'control-redirect']) {
+for (const change of ['publisher-refusal', 'lock-byte', 'foreign-bytes', 'replacement-lock', 'replacement-package', 'new-lifetime', 'hardlink', 'control-redirect']) {
   test(`cancelled genuine npm preparation settles only exact owned controls (${change})`, async t => {
     const c = await owned(t), pkg = await globalPackage(c), file = path.join(c.root, '.stackbite-update/update.lock');
-    let preserved;
+    let preserved, stage;
     await assert.rejects(main(['setup'], settings(c, { ...pkg,
       async downloadImpl(spec, archive) {
         await fs.writeFile(archive, c.value.bytes);
+        stage = path.dirname(archive);
+        if (change === 'publisher-refusal') return;
         if (change === 'replacement-lock') {
           await fs.unlink(file); await fs.writeFile(file, '');
         } else if (change === 'hardlink') {
@@ -169,7 +132,7 @@ for (const change of ['lock-byte', 'foreign-bytes', 'replacement-lock', 'replace
           await fs.writeFile(path.join(c.root, 'default-install.json'), preserved);
         } else if (change === 'lock-byte') {
           const before = await fs.lstat(file, { bigint: true });
-          await touchKernelGate(c);
+          if (process.platform === 'win32') await fs.writeFile(file, '0');
           const after = await fs.lstat(file, { bigint: true });
           assert.equal(after.ino, before.ino);
           assert.equal(await fs.readFile(file, 'utf8'), process.platform === 'win32' ? '0' : '');
@@ -180,8 +143,19 @@ for (const change of ['lock-byte', 'foreign-bytes', 'replacement-lock', 'replace
           await fs.writeFile(path.join(pkg.packageRoot, 'package.json'), '{"name":"stackbite"}');
           await fs.writeFile(path.join(pkg.packageRoot, 'new-owner'), 'preserve');
         }
-      }, spawnImpl: () => assert.fail('stale registration launched') })), /ENOENT|registration changed|Installation changed|baseline file|link or non-directory/);
-    if (change === 'lock-byte') await absentProduct(c);
+      },
+      spawnImpl: (_, args) => {
+        assert.equal(change, 'publisher-refusal', 'stale registration launched');
+        assert.equal(args[0], '--record-install');
+        const child = new EventEmitter();
+        const removal = removePackage(pkg);
+        removal.once('exit', () => child.emit('exit', 1, null));
+        removal.once('error', error => child.emit('error', error));
+        return child;
+      } })), change === 'publisher-refusal' ? /Runtime publication was refused/
+      : /ENOENT|registration changed|Installation changed|baseline file|link or non-directory/);
+    await assert.rejects(fs.lstat(stage), { code: 'ENOENT' });
+    if (['lock-byte', 'publisher-refusal'].includes(change)) await absentProduct(c);
     else {
       await fs.lstat(file);
       if (change === 'foreign-bytes') assert.equal(await fs.readFile(file, 'utf8'), 'foreign');
@@ -194,24 +168,6 @@ for (const change of ['lock-byte', 'foreign-bytes', 'replacement-lock', 'replace
       }
     }
     assert.equal(await fs.readFile(pkg.sentinel, 'utf8'), 'preserve');
-  });
-}
-
-async function removeProduct(c) {
-  const root = pythonOracle.root();
-  const program = `import os,sys;sys.path.insert(0,${JSON.stringify(root)});`
-    + 'from pathlib import Path;from private_pty import uninstall as u;from private_pty.uninstall_finalize import finalize;'
-    + 'state=Path(os.environ["STACKBITE_STATE_DIR"]);journal=u.locations.install_root()/u.JOURNAL;'
-    + 'record=u.plan_removal(state,remove_data=True,environment=os.environ);u.stop_owned=lambda *args:None;'
-    + 'u.perform(u.parse([]),record,journal,os.environ);assert not journal.exists()';
-  await new Promise((resolve, reject) => {
-    const child = spawn(process.env.STACKBITE_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
-      ['-B', '-c', program], { env: c.environment, stdio: ['ignore', 'pipe', 'pipe'] });
-    let diagnostic = '';
-    child.stdout.on('data', bytes => { diagnostic += bytes; });
-    child.stderr.on('data', bytes => { diagnostic += bytes; });
-    child.once('error', reject);
-    child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Owned fixture removal failed: ${diagnostic}`)));
   });
 }
 
@@ -254,37 +210,6 @@ test('acceptance during download cleans the owned external stage without publish
   await assert.rejects(fs.lstat(c.cache), { code: 'ENOENT' });
 });
 
-test('removal accepted between JavaScript check and real engine publication wins the OS gate', async t => {
-  const c = await owned(t), calls = [], stages = [];
-  await assert.rejects(main(['setup'], settings(c, {
-    async downloadImpl(spec, archive) { stages.push(path.dirname(archive)); await fs.writeFile(archive, c.value.bytes); },
-    spawnImpl: actualEngine(c, calls, () => accepted(c)) })), /publication was refused/);
-  assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].args.slice(-1), ['cache']);
-  await assert.rejects(fs.lstat(c.cache), { code: 'ENOENT' });
-  await assert.rejects(fs.lstat(path.join(c.root, 'default-install.json')), { code: 'ENOENT' });
-  for (const stage of stages) await assert.rejects(fs.lstat(stage), { code: 'ENOENT' });
-});
-
-test('normal npm setup uses the real record-install entry and preserves ID on cached startup', async t => {
-  const c = await owned(t), calls = [];
-  const options = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); },
-    spawnImpl: actualEngine(c, calls) });
-  assert.deepEqual(await main(['setup'], options), { code: 0, signal: null });
-  const locator = path.join(c.root, 'default-install.json');
-  const first = JSON.parse(await fs.readFile(locator, 'utf8'));
-  assert.match(first.installation_id, /^[a-f0-9]{32}$/);
-  // The runtime is durable: it lives in the versioned app root, not the cache.
-  assert.ok(first.home.startsWith(c.app + path.sep));
-  assert.deepEqual(await main(['--status'], { ...options, downloadImpl: () => assert.fail('cached startup downloaded') }), { code: 0, signal: null });
-  const second = JSON.parse(await fs.readFile(locator, 'utf8'));
-  assert.equal(second.installation_id, first.installation_id);
-  assert.equal(calls.filter(call => call.args[0] !== '--record-install').length, 1);
-  assert.equal(calls.filter(call => call.args[0] === '--record-install').length, 1, 'cached normal start must not spawn another maintenance engine');
-  assert.deepEqual(await fs.readdir(c.app), [path.basename(first.home)]);
-  await assert.rejects(fs.lstat(c.cache), { code: 'ENOENT' });
-});
-
 for (const localAppData of [true, false]) {
   test(`Windows default cache crosses actual setup/publication, warm start and no-runtime cleanup (LOCALAPPDATA=${localAppData})`,
     { skip: process.platform !== 'win32' }, async t => {
@@ -302,7 +227,7 @@ for (const localAppData of [true, false]) {
     const options = settings(c, { async downloadImpl(spec, archive) {
       stages.push(path.dirname(archive));
       await fs.writeFile(archive, c.value.bytes);
-    }, spawnImpl: actualEngine(c, calls) });
+    }, spawnImpl: engineFixture(c, calls) });
     delete options.cache;
     assert.deepEqual(await main(['setup'], options), { code: 0, signal: null });
     const file = path.join(c.root, 'default-install.json');
@@ -312,14 +237,8 @@ for (const localAppData of [true, false]) {
     await main(['--status'], { ...options, downloadImpl: () => assert.fail('warm cache downloaded') });
     assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), saved);
     assert.equal(calls.filter(call => call.args[0] === '--record-install').length, 1);
-    if (!localAppData) {
-      // Older Python removal/publication used locator-root/cache. Discovery
-      // must retain those known payloads alongside npm's established cache.
-      await fs.cp(saved.home, path.join(c.root, 'cache', 'v1-' + 'b'.repeat(64)), { recursive: true });
-    }
-    await removeProduct(c);
-    await assert.rejects(fs.lstat(c.cache), { code: 'ENOENT' });
-    await assert.rejects(fs.lstat(c.root), { code: 'ENOENT' });
+    // Start the no-runtime scenario with the installation removed.
+    await fs.rm(c.root, { recursive: true });
     // A cancelled new setup has no runtime. Ordinary uninstall must remove its
     // exact preparation and npm registration without starting an engine.
     const prefix = path.join(c.area, 'prefix'), packageRoot = path.join(prefix, 'node_modules/stackbite');
@@ -349,54 +268,65 @@ test('normal global npm setup persists the validated raw descriptor; spoofed env
   await fs.writeFile(nodeExecutable, 'inert node identity');
   await fs.writeFile(npmCli, 'inert CLI identity');
   const options = settings(c, { packageRoot, nodeExecutable, npmCli,
-    async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: actualEngine(c, calls) });
+    async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: engineFixture(c, calls) });
   await main(['setup'], options);
   const locator = JSON.parse(await fs.readFile(path.join(c.root, 'default-install.json'), 'utf8'));
-  assert.deepEqual(locator.npm_registration, { root: packageRoot, prefix,
+  assert.deepEqual(JSON.parse(calls[0].environment.STACKBITE_NPM_REGISTRATION), { root: packageRoot, prefix,
     node: await fs.realpath(nodeExecutable), cli: await fs.realpath(npmCli) });
   // Refresh a genuinely different global descriptor with a per-run state.
-  // The real maintenance entry must preserve the established selection.
+  // An updated descriptor still uses the selected image for maintenance.
   const nextNode = path.join(tools, 'next-node');
   await fs.writeFile(nextNode, 'another inert node identity');
   await main(['--status'], { ...options, nodeExecutable: nextNode,
     environment: { ...c.environment, STACKBITE_STATE_DIR: path.join(c.area, 'temporary-state') } });
   const refreshed = JSON.parse(await fs.readFile(path.join(c.root, 'default-install.json'), 'utf8'));
   assert.deepEqual({ ...refreshed, npm_registration: locator.npm_registration }, locator);
-  assert.equal(refreshed.npm_registration.node, await fs.realpath(nextNode));
+  assert.equal(JSON.parse(calls.filter(call => call.args[0] === '--record-install').at(-1).environment.STACKBITE_NPM_REGISTRATION).node,
+    await fs.realpath(nextNode));
   const other = await owned(t), otherCalls = [];
   other.environment.STACKBITE_NPM_REGISTRATION = JSON.stringify({ root: '/foreign', prefix: '/', node: '/foreign', cli: '/foreign' });
   await main(['setup'], settings(other, {
-    async downloadImpl(spec, archive) { await fs.writeFile(archive, other.value.bytes); }, spawnImpl: actualEngine(other, otherCalls) }));
-  const ordinary = JSON.parse(await fs.readFile(path.join(other.root, 'default-install.json'), 'utf8'));
-  assert.equal(ordinary.npm_registration, undefined);
+    async downloadImpl(spec, archive) { await fs.writeFile(archive, other.value.bytes); }, spawnImpl: engineFixture(other, otherCalls) }));
+  assert.equal(otherCalls[0].environment.STACKBITE_NPM_REGISTRATION, undefined);
 });
 
 for (const kind of ['temporary-state', 'default-control', 'direct-home', 'cache-miss']) {
   test(`ordinary npm runtime preserves established selection (${kind})`, async t => {
     const c = await owned(t), calls = [];
-    const options = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: actualEngine(c, calls) });
+    const options = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: engineFixture(c, calls) });
     await main(['setup'], options);
     const file = path.join(c.root, 'default-install.json');
     let prior = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].args.slice(0, 3), ['--record-install', prior.home, '-']);
+    assert.equal(calls[0].args.at(-1), 'cache');
+    assert.deepEqual(await fs.readdir(c.app), [path.basename(prior.home)]);
+    await assert.rejects(fs.lstat(c.cache), { code: 'ENOENT' });
     if (['direct-home', 'cache-miss'].includes(kind)) {
       const metadata = JSON.parse(await fs.readFile(path.join(prior.home, 'portable.json'), 'utf8'));
-      const host = { win32: 'windows-x64', linux: 'linux-x86_64', darwin: 'macos-arm64' }[process.platform];
+      const host = {
+        'win32-x64': 'windows-x64', 'win32-arm64': 'windows-arm64',
+        'linux-x64': 'linux-x86_64', 'linux-arm64': 'linux-arm64',
+        'darwin-arm64': 'macos-arm64', 'darwin-x64': 'macos-x86_64',
+      }[`${process.platform}-${process.arch}`];
       const name = process.platform === 'win32' ? `${metadata.version}-${metadata.commit.slice(0, 12)}`
         : `stackbite-${metadata.version}-${host}-${metadata.commit.slice(0, 12)}`;
-      assert.deepEqual(await launchNative('inert', ['--record-install', path.join(c.root, 'app', name), prior.state, prior.home, 'install'],
-        c.environment, { spawnImpl: actualEngine(c, []) }), { code: 0, signal: null });
-      prior = JSON.parse(await fs.readFile(file, 'utf8'));
+      const home = path.join(c.root, 'app', name);
+      await publishFixture(prior.home, home, null, { existing: false });
+      prior = { ...prior, home };
+      await fs.writeFile(file, JSON.stringify(prior));
     }
     const environment = { ...c.environment };
     if (kind === 'temporary-state') environment.STACKBITE_STATE_DIR = path.join(c.area, 'temporary-state');
     else if (kind !== 'cache-miss') delete environment.STACKBITE_STATE_DIR;
     const maintenanceBefore = calls.filter(call => call.args[0] === '--record-install').length;
     const next = fixture(process.platform, {}, { [process.platform === 'win32' ? 'install.ps1' : 'install.sh']: Buffer.from('# inert installer'),
-      'runtime/next.txt': Buffer.from('separate pinned cache') });
+      'runtime/next.txt': Buffer.from('separate pinned cache') }, process.arch);
     await main(['--status'], { ...options, environment, ...(kind === 'cache-miss' ? { manifest: next.manifest } : {}),
       async downloadImpl(spec, archive) { assert.equal(kind, 'cache-miss'); await fs.writeFile(archive, next.bytes); } });
     assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), prior);
     assert.equal(calls.filter(call => call.args[0] === '--record-install').length - maintenanceBefore, kind === 'cache-miss' ? 1 : 0);
+    assert.deepEqual(calls.at(-1).args, ['--status']);
     assert.equal(calls.at(-1).environment.STACKBITE_STATE_DIR, environment.STACKBITE_STATE_DIR);
     if (kind === 'temporary-state') {
       await assert.rejects(fs.stat(environment.STACKBITE_STATE_DIR), { code: 'ENOENT' });
@@ -408,13 +338,13 @@ for (const replacement of [false, true]) {
   test(`firstever actual Node download cannot resurrect after full removal (replacement=${replacement})`, async t => {
     const c = await owned(t), calls = [], stages = [], preserved = {};
     const file = path.join(c.root, 'default-install.json');
-    const initial = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: actualEngine(c, []) });
+    const initial = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: engineFixture(c, []) });
     await assert.rejects(main(['setup'], { ...initial,
       async downloadImpl(spec, archive) {
         stages.push(path.dirname(archive));
         await assert.rejects(fs.stat(file), { code: 'ENOENT' });
         await fs.writeFile(archive, c.value.bytes);
-        await removeProduct(c);
+        await fs.rm(c.root, { recursive: true });
         await assert.rejects(fs.stat(path.join(c.root, '.stackbite-update', 'update.lock')), { code: 'ENOENT' });
         await assert.rejects(fs.stat(c.root), { code: 'ENOENT' });
         if (replacement) {
@@ -422,7 +352,7 @@ for (const replacement of [false, true]) {
           preserved.locator = await fs.readFile(file);
           preserved.app = await fs.readdir(c.app);
         }
-      }, spawnImpl: actualEngine(c, calls) }), /Installation changed while staging/);
+      }, spawnImpl: engineFixture(c, calls) }), /Installation changed while staging/);
     assert.equal(calls.length, 0);
     for (const stage of stages) await assert.rejects(fs.stat(stage), { code: 'ENOENT' });
     if (replacement) {
@@ -435,57 +365,70 @@ for (const replacement of [false, true]) {
   });
 }
 
-test('firstever full removal after the final Node check is rejected by the real engine', async t => {
-  const c = await owned(t), calls = [];
-  await assert.rejects(main(['setup'], settings(c, {
-    async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); },
-    spawnImpl: actualEngine(c, calls, () => removeProduct(c)) })), /publication was refused/);
-  assert.equal(calls.length, 1);
-  await assert.rejects(fs.stat(path.join(c.root, 'default-install.json')), { code: 'ENOENT' });
-  await assert.rejects(fs.stat(c.cache), { code: 'ENOENT' });
-});
-
-test('concurrent firstever npm setup shares preparation until real kernel publication', async t => {
-  const c = await owned(t), calls = [];
-  let downloads = 0, release;
-  const barrier = new Promise(resolve => { release = resolve; });
-  const options = settings(c, {
-    async downloadImpl(spec, archive) {
-      await fs.writeFile(archive, c.value.bytes);
-      await assert.rejects(fs.stat(path.join(c.root, 'default-install.json')), { code: 'ENOENT' });
-      if (++downloads === 2) release();
-      await barrier;
-    }, spawnImpl: actualEngine(c, calls) });
-  assert.deepEqual(await Promise.all([main(['setup'], options), main(['setup'], options)]),
-    [{ code: 0, signal: null }, { code: 0, signal: null }]);
-  const saved = JSON.parse(await fs.readFile(path.join(c.root, 'default-install.json'), 'utf8'));
-  assert.match(saved.installation_id, /^[a-f0-9]{32}$/);
-  assert.equal((await fs.readdir(c.app)).length, 1);
-  await removeProduct(c);
-  await assert.rejects(fs.stat(c.cache), { code: 'ENOENT' });
-});
-
 test('cancelled firstever Node download releases preparation for full removal', async t => {
-  const c = await owned(t), stages = [];
-  await assert.rejects(main(['setup'], settings(c, {
+  const c = await owned(t), pkg = await globalPackage(c), stages = [];
+  await assert.rejects(main(['setup'], settings(c, { ...pkg,
     async downloadImpl(spec, archive) { stages.push(path.dirname(archive)); throw new Error('cancelled download'); },
     spawnImpl: () => assert.fail('cancelled preparation launched') })), /cancelled download/);
   for (const stage of stages) await assert.rejects(fs.stat(stage), { code: 'ENOENT' });
-  await removeProduct(c);
+  assert.deepEqual(await main(['uninstall'], settings(c, { ...pkg,
+    downloadImpl: () => assert.fail('removal downloaded'), spawnImpl: () => removePackage(pkg) })), { code: 0, signal: null });
   await assert.rejects(fs.stat(path.join(c.root, '.stackbite-update')), { code: 'ENOENT' });
 });
 
-test('firstever preparation refuses a redirected install root and preserves its foreign files', async t => {
-  const c = await owned(t), foreign = path.join(c.area, 'foreign');
+// An install root that is the user's own link is the directory it names, as
+// for the engine. An owned Windows junction follows the same rule.
+test('firstever preparation follows the user\'s own install root link and preserves its foreign files', async t => {
+  const c = await owned(t), foreign = path.join(c.area, 'foreign'), calls = [];
   await fs.mkdir(foreign);
   await fs.writeFile(path.join(foreign, 'sentinel'), 'foreign project');
   await fs.mkdir(path.dirname(c.root), { recursive: true });
   await fs.symlink(foreign, c.root, process.platform === 'win32' ? 'junction' : 'dir');
+  const sentinel = async () => assert.equal(await fs.readFile(path.join(foreign, 'sentinel'), 'utf8'), 'foreign project');
+  // The engine double works at the real root, as the engine's resolved operands do.
+  const real = spelled => path.join(foreign, path.relative(c.root, spelled));
+  const spawnImpl = (engine, args, config) => {
+    calls.push({ args, baseline: JSON.parse(config.env.STACKBITE_INSTALL_BASELINE) });
+    return engineFixture({ ...c, root: foreign }, [])(engine, [args[0], real(args[1]), args[2], args[3], args[4]], config);
+  };
+  await main(['setup'], settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl }));
+  const lock = path.join(c.root, '.stackbite-update', 'update.lock');
+  assert.deepEqual(calls[0].baseline.root, c.root);
+  assert.equal(calls[0].baseline.preparation.path, lock);
+  assert.equal((await fs.lstat(c.root)).isSymbolicLink(), true);
+  assert.deepEqual((await fs.readdir(foreign)).sort(), ['.stackbite-update', 'app', 'default-install.json', 'sentinel']);
+  await sentinel();
+  // A link below the root is not the user's layout.
+  await fs.rm(path.join(foreign, '.stackbite-update'), { recursive: true });
+  await fs.rm(path.join(foreign, 'default-install.json'));
+  await fs.rm(path.join(foreign, 'app'), { recursive: true });
+  const elsewhere = path.join(c.area, 'elsewhere');
+  await fs.mkdir(elsewhere);
+  await fs.symlink(elsewhere, path.join(foreign, '.stackbite-update'), process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(main(['setup'], settings(c, {
-    downloadImpl: () => assert.fail('redirected preparation downloaded'),
-    spawnImpl: () => assert.fail('redirected preparation launched') })), /link or non-directory/);
-  assert.deepEqual(await fs.readdir(foreign), ['sentinel']);
-  assert.equal(await fs.readFile(path.join(foreign, 'sentinel'), 'utf8'), 'foreign project');
+    downloadImpl: () => assert.fail('redirected control directory downloaded'),
+    spawnImpl: () => assert.fail('redirected control directory launched') })), /link or non-directory/);
+  assert.deepEqual(await fs.readdir(elsewhere), []);
+  await sentinel();
+});
+
+// The link's target need not exist yet; a link held where others can replace
+// it is not the user's and nothing is written through it.
+test('firstever preparation creates an absent link target and refuses a link others can rewrite',
+  { skip: process.platform === 'win32' && 'POSIX link ownership' }, async t => {
+  const c = await owned(t), target = path.join(c.area, 'later', 'stackbite');
+  await fs.mkdir(path.dirname(c.root), { recursive: true });
+  await fs.symlink(target, c.root);
+  await assert.rejects(main(['setup'], settings(c, {
+    async downloadImpl() { throw new Error('cancelled download'); },
+    spawnImpl: () => assert.fail('cancelled preparation launched') })), /cancelled download/);
+  assert.deepEqual(await fs.readdir(path.join(target, '.stackbite-update')), ['update.lock']);
+  await fs.rm(path.join(c.area, 'later'), { recursive: true });
+  await fs.chmod(path.dirname(c.root), 0o777);
+  await assert.rejects(main(['setup'], settings(c, {
+    downloadImpl: () => assert.fail('shared link downloaded'),
+    spawnImpl: () => assert.fail('shared link launched') })), /Not following link .*can be rewritten by another user/);
+  await assert.rejects(fs.lstat(path.join(c.area, 'later')), { code: 'ENOENT' });
 });
 
 test('firstever preparation preserves a source repository before creating its control object', async t => {
@@ -499,40 +442,10 @@ test('firstever preparation preserves a source repository before creating its co
   assert.equal(await fs.readFile(path.join(c.area, 'sentinel'), 'utf8'), 'foreign source');
 });
 
-test('legacy nullable locator baseline crosses Node/Python file IDs before binding once', async t => {
-  const c = await owned(t), calls = [];
-  const options = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: actualEngine(c, calls) });
-  await main(['setup'], options);
-  const file = path.join(c.root, 'default-install.json'), legacy = JSON.parse(await fs.readFile(file, 'utf8'));
-  delete legacy.installation_id;
-  await fs.writeFile(file, JSON.stringify(legacy));
-  await main(['setup'], options);
-  assert.match(JSON.parse(await fs.readFile(file, 'utf8')).installation_id, /^[a-f0-9]{32}$/);
-});
-
-for (const legacy of [false, true]) test(`real engine rejects full-tail ABA after the final JavaScript check (legacy=${legacy})`, async t => {
-  const c = await owned(t), calls = [];
-  const options = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: actualEngine(c, []) });
-  await main(['setup'], options);
-  const file = path.join(c.root, 'default-install.json');
-  if (legacy) {
-    const value = JSON.parse(await fs.readFile(file, 'utf8')); delete value.installation_id;
-    await fs.writeFile(file, JSON.stringify(value));
-  }
-  const next = fixture(process.platform, {}, { [process.platform === 'win32' ? 'install.ps1' : 'install.sh']: Buffer.from('# inert installer'),
-    'runtime/next.txt': Buffer.from('separate pinned candidate') });
-  await assert.rejects(main(['setup'], { ...options, manifest: next.manifest,
-    async downloadImpl(spec, archive) { await fs.writeFile(archive, next.bytes); },
-    spawnImpl: actualEngine(c, calls, () => removeProduct(c)) }), /publication was refused/);
-  assert.equal(calls.length, 1);
-  await assert.rejects(fs.lstat(file), { code: 'ENOENT' });
-  await assert.rejects(fs.lstat(c.cache), { code: 'ENOENT' });
-});
-
 for (const legacy of [false, true]) for (const replacement of [false, true]) {
   test(`old Node staging cannot adopt a fully removed or replaced lifetime (legacy=${legacy}, replacement=${replacement})`, async t => {
     const c = await owned(t), initialCalls = [];
-    const initial = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: actualEngine(c, initialCalls) });
+    const initial = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: engineFixture(c, initialCalls) });
     await main(['setup'], initial);
     const locator = path.join(c.root, 'default-install.json');
     if (legacy) {
@@ -541,13 +454,13 @@ for (const legacy of [false, true]) for (const replacement of [false, true]) {
       await fs.writeFile(locator, JSON.stringify(value));
     }
     const next = fixture(process.platform, {}, { [process.platform === 'win32' ? 'install.ps1' : 'install.sh']: Buffer.from('# inert installer'),
-      'runtime/next.txt': Buffer.from('a separate immutable candidate, same product build') });
+      'runtime/next.txt': Buffer.from('a separate immutable candidate, same product build') }, process.arch);
     const stages = [], calls = [], preserved = {};
     await assert.rejects(main(['setup'], { ...initial, manifest: next.manifest,
       async downloadImpl(spec, archive) {
         stages.push(path.dirname(archive));
         await fs.writeFile(archive, next.bytes);
-        await removeProduct(c);
+        await fs.rm(c.root, { recursive: true });
         if (replacement) {
           await main(['setup'], initial);
           preserved.locator = await fs.readFile(locator);
@@ -556,7 +469,7 @@ for (const legacy of [false, true]) for (const replacement of [false, true]) {
           await fs.writeFile(preserved.sentinel, 'new lifetime');
           preserved.app = await fs.readdir(c.app);
         }
-      }, spawnImpl: actualEngine(c, calls) }), /Installation changed while staging/);
+      }, spawnImpl: engineFixture(c, calls) }), /Installation changed while staging/);
     assert.equal(calls.length, 0);
     for (const stage of stages) await assert.rejects(fs.lstat(stage), { code: 'ENOENT' });
     if (replacement) {

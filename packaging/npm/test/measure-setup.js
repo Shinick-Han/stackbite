@@ -6,7 +6,7 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { EventEmitter } = require('node:events');
 const { main } = require('../lib/bootstrap');
-const { fixture } = require('./fixtures');
+const { fixture, publishFixture } = require('./fixtures');
 
 async function measure() {
   const area = await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-measure-owned-'));
@@ -22,8 +22,12 @@ async function measure() {
       files[`runtime/fixture-${index}.bin`] = bytes;
     }
     const platform = process.platform, value = fixture(platform, {}, files);
+    // Every product root resolves under the owned area, never the user's installation.
+    const home = path.join(area, 'home');
+    const environment = { HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(area, 'local'),
+      XDG_DATA_HOME: path.join(area, 'data'), XDG_CACHE_HOME: path.join(area, 'xdg-cache') };
     const stages = [], config = { manifest: value.manifest, platform, arch: 'x64',
-      cache: path.join(area, 'cache'), environment: {},
+      cache: path.join(area, 'cache'), runtime: path.join(area, 'runtime'), environment, publishImpl: publishFixture,
       downloadImpl: (_, destination) => fs.writeFile(destination, value.bytes, { flag: 'wx' }),
       progress: stage => stages.push({ stage, at: performance.now() }),
       spawnImpl: () => { throw new Error('setup must never spawn'); } };

@@ -182,7 +182,9 @@ test('real npm entrypoint check fails offline without creating cache or state', 
   const result = spawnSync(process.execPath, [path.resolve(__dirname, '../bin/stackbite.js'), 'setup', '--check'],
     { env: environment, encoding: 'utf8', timeout: 5000 });
   assert.equal(result.status, 1); assert.equal(result.stdout, '');
-  assert.match(result.stderr, /not cached; run stackbite setup/);
+  const shipped = require('../release.json');
+  const hostPinned = Boolean(shipped.platforms?.[`${process.platform}-${process.arch}`]);
+  assert.match(result.stderr, hostPinned ? /not cached; run stackbite setup/ : /Invalid pinned release asset/);
   assert.deepEqual(await fs.readdir(area), []);
 });
 
@@ -208,8 +210,11 @@ test('setup through selected home and cache aliases preserves managed guards', a
   const installed = await ensureBinary(releaseSpec(value.manifest, 'linux', 'x64'), config);
   await fs.writeFile(path.join(installed.home, 'runtime', 'owned.txt'), 'tampered');
   await assert.rejects(main(['setup', '--check'], config), /file SHA-256 mismatch/);
-  const managed = path.join(real, 'data', 'stackbite');
-  await fs.rm(managed, { recursive: true, force: true });
+  // A link below the installation root is not the user's layout.
+  const managed = path.join(real, 'data', 'stackbite', '.stackbite-update');
+  await fs.rm(path.dirname(managed), { recursive: true, force: true });
+  await fs.rm(config.runtime, { recursive: true, force: true });
+  await fs.mkdir(path.dirname(managed), { recursive: true });
   await fs.symlink(real, managed, process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(main(['setup'], config), /link or non-directory/);
 });
@@ -230,4 +235,26 @@ test('aliased home still rejects a replaced installation preparation lock', asyn
   };
   await assert.rejects(main(['setup'], config), /Installation changed while staging/);
   await assert.rejects(fs.lstat(config.cache), { code: 'ENOENT' });
+});
+
+// SL (audit R06): ~/.local itself is the user's link. The default data root
+// below it is resolved once; the managed directory under it stays unlinked.
+test('setup with a linked ~/.local installs at the link target and keeps the link', async t => {
+  const area = await owned(t), home = path.join(area, 'home'), target = path.join(area, 'dot local target');
+  const kind = process.platform === 'win32' ? 'junction' : 'dir', link = path.join(home, '.local');
+  await fs.mkdir(home); await fs.mkdir(target);
+  await fs.symlink(target, link, kind);
+  const config = options(area);
+  config.environment = { HOME: home, USERPROFILE: home };
+  await main(['setup'], config);
+  await main(['setup', '--check'], config);
+  assert.equal((await fs.lstat(link)).isSymbolicLink(), true);
+  assert.equal((await fs.readdir(config.runtime)).length, 1);
+  // A link below the managed installation directory is still not followed.
+  const managed = path.join(target, 'share', 'stackbite', '.stackbite-update');
+  await fs.rm(path.dirname(managed), { recursive: true, force: true });
+  await fs.rm(config.runtime, { recursive: true, force: true });
+  await fs.mkdir(path.dirname(managed), { recursive: true });
+  await fs.symlink(target, managed, kind);
+  await assert.rejects(main(['setup'], config), /link or non-directory/);
 });

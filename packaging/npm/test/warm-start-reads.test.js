@@ -12,39 +12,20 @@ const { EventEmitter } = require('node:events');
 // Count reads before bootstrap binds the helpers.
 const common = require('../lib/common');
 const reads = [], hashed = [];
-const originalRead = common.readSmall, originalHash = common.hashFile;
+const originalRead = common.readSmall, originalHash = common.hashFile, originalHashSync = common.hashFileSync;
 common.readSmall = (file, ...rest) => { reads.push(path.resolve(file)); return originalRead(file, ...rest); };
 common.hashFile = (file, ...rest) => { hashed.push(path.resolve(file)); return originalHash(file, ...rest); };
+common.hashFileSync = (file, ...rest) => { hashed.push(path.resolve(file)); return originalHashSync(file, ...rest); };
 const { main } = require('../lib/bootstrap');
-const { fixture, publishFixture } = require('./fixtures');
+const { fixture, publishFixture, area: makeArea, installImage, writeLocator: makeLocator } = require('./fixtures');
 
 const platform = process.platform;
 const ID = 'd'.repeat(32);
 
-async function area(t) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'sbws-'));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
-  const environment = {};
-  for (const [key, leaf] of Object.entries({ HOME: 'home', USERPROFILE: 'home', LOCALAPPDATA: 'local',
-    XDG_DATA_HOME: 'data', XDG_STATE_HOME: 'states', XDG_CACHE_HOME: 'cache' })) environment[key] = path.join(directory, leaf);
-  const root = platform === 'win32' ? path.join(environment.LOCALAPPDATA, 'Stackbite') : path.join(environment.XDG_DATA_HOME, 'stackbite');
-  return { directory, environment, root, app: path.join(root, 'app') };
-}
-async function installImage(value, home) {
-  for (const [name, bytes] of Object.entries(value.files)) {
-    await fs.mkdir(path.dirname(path.join(home, name)), { recursive: true });
-    await fs.writeFile(path.join(home, name), bytes, { mode: name === value.image ? 0o755 : 0o644 });
-  }
-  return home;
-}
-async function writeLocator(root, home, state) {
-  await fs.mkdir(root, { recursive: true });
-  const file = path.join(root, 'default-install.json');
-  await fs.writeFile(file, JSON.stringify({ home, state, installation_id: ID }));
-  return file;
-}
+const area = t => makeArea(t, 'sbws-');
+const writeLocator = (root, home, state) => makeLocator(root, home, state, ID);
 function options(c, value, counter, extra = {}) {
-  return { manifest: value.manifest, platform, arch: 'x64', environment: c.environment, progress: () => {},
+  return { manifest: value.manifest, platform, arch: platform === 'darwin' ? 'arm64' : 'x64', environment: c.environment, progress: () => {},
     stdout: { write: () => {} }, stderr: { write: () => {} },
     downloadImpl: async (spec, archive) => { counter.downloads++; await fs.writeFile(archive, value.bytes, { flag: 'wx' }); },
     spawnImpl: (executable, argv) => {
@@ -80,6 +61,54 @@ test('a warm app/ runtime start shares one locator read per decision and still h
   assert.equal(counter.downloads, 1);
   assert.deepEqual(counter.maintenance, []);
   assert.equal(counter.launches.length, 3);
+});
+
+test('a cached package asks its verified engine to align an older profile command', async t => {
+  const c = await area(t), value = fixture(platform);
+  const counter = { downloads: 0, maintenance: [], launches: [] };
+  await main(['--status'], options(c, value, counter, { publishImpl: publishFixture }));
+  const [name] = await fs.readdir(c.app);
+  const target = path.join(c.app, name), state = path.join(c.directory, 'state');
+  const locator = await writeLocator(c.root, target, state);
+  const old = path.join(c.app, 'old');
+  await fs.mkdir(old);
+  await fs.writeFile(path.join(old, 'portable.json'), JSON.stringify({ version: '0.6.0' }));
+  const windows = platform === 'win32';
+  const shim = path.join(c.environment.HOME, '.local/bin', windows ? 'stackbite.cmd' : 'stackbite');
+  await fs.mkdir(path.dirname(shim), { recursive: true });
+  const launcher = home => windows
+    ? '@echo off\r\nrem Stackbite managed launcher\r\nsetlocal\r\nset "STACKBITE_HOME=' + home + '"\r\n'
+      + 'set "STACKBITE_STATE_DIR=' + state + '"\r\n"' + path.join(home, 'stackbite.exe') + '" %*\r\nexit /b %errorlevel%\r\n'
+    : '#!/bin/sh\n# Stackbite managed launcher\nif [ -z "$' + '{STACKBITE_STATE_DIR:-}" ]; then\n'
+      + "  STACKBITE_STATE_DIR='" + state + "'\n  export STACKBITE_STATE_DIR\nfi\nexec '"
+      + path.join(home, 'stackbite') + "' \"$@\"\n";
+  await fs.writeFile(shim, launcher(old), { mode: 0o755 });
+  const seen = [];
+  const config = options(c, value, counter, {
+    downloadImpl: () => assert.fail('cached startup downloaded'),
+    spawnImpl(executable, argv, childOptions) {
+      const child = new EventEmitter();
+      seen.push(argv);
+      setImmediate(async () => {
+        try {
+          assert.equal(executable, path.join(target, windows ? 'stackbite.exe' : 'stackbite'));
+          if (argv[0] === '--record-install') {
+            assert.equal(childOptions.env.STACKBITE_HOME, target);
+            await fs.writeFile(shim, launcher(target));
+          }
+          child.emit('exit', 0, null);
+        } catch (error) { child.emit('error', error); }
+      });
+      return child;
+    },
+  });
+  await main(['setup', '--check'], config);
+  assert.deepEqual(seen, []);
+  assert.equal(await fs.readFile(shim, 'utf8'), launcher(old));
+  assert.deepEqual(await main(['--status'], config), { code: 0, signal: null });
+  assert.deepEqual(seen, [['--record-install', target, '-', 'reconcile'], ['--status']]);
+  assert.equal(await fs.readFile(shim, 'utf8'), launcher(target));
+  assert.equal(JSON.parse(await fs.readFile(locator, 'utf8')).installation_id, ID);
 });
 
 test('a warm locator-selected home reads its selection once and still refuses damage', async t => {

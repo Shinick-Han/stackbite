@@ -632,16 +632,15 @@ const PATHS = 'STACKBITE_LAYOUT_LINK_PATHS';
 const SID = /^S-1-\d+(?:-\d+)+$/;
 
 // One line for the token user, then one per path; '-' where the read failed.
+// Pure .NET static/constructor calls only (no cmdlets like New-Object) so
+// Windows PowerShell 5.1 never triggers module auto-loading (~18s on ARM64).
 const SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
+  "$PSModuleAutoLoadingPreference = 'None'",
   '$sid = [System.Security.Principal.SecurityIdentifier]',
-  'try { [Console]::Out.WriteLine([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) }',
-  "catch { [Console]::Out.WriteLine('-') }",
-  `foreach ($p in $env:${PATHS}.Split('|')) {`,
-  "  try { [Console]::Out.WriteLine((New-Object System.Security.AccessControl.DirectorySecurity($p, 'Owner')).GetOwner($sid).Value) }",
-  "  catch { [Console]::Out.WriteLine('-') }",
-  '}',
-].join('\n');
+  "try { [Console]::Out.WriteLine([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value) } catch { [Console]::Out.WriteLine('-') }",
+  `foreach ($p in $env:${PATHS}.Split('|')) { try { [Console]::Out.WriteLine(([System.Security.AccessControl.DirectorySecurity]::new($p, 'Owner')).GetOwner($sid).Value) } catch { [Console]::Out.WriteLine('-') } }`,
+].join('; ');
 
 function variable(environment, name) {
   const key = Object.keys(environment).find(key => key.toLowerCase() === name.toLowerCase());
@@ -650,7 +649,7 @@ function variable(environment, name) {
 
 // { user, owners }: the SID of this process's user and of each path's owner,
 // null where it could not be read. Rejects when nothing could be read at all.
-function readWindowsOwners(paths, { environment = process.env, timeout = 10000 } = {}) {
+function readWindowsOwners(paths, { environment = process.env, timeout = 20000 } = {}) {
   return new Promise((resolve, reject) => {
     // '|' cannot be part of a Windows file name; it separates the operands.
     if (!paths.every(item => typeof item === 'string' && path.win32.isAbsolute(item) && !/[|\0\r\n]/.test(item))) {
@@ -663,13 +662,60 @@ function readWindowsOwners(paths, { environment = process.env, timeout = 10000 }
     for (const [name, value] of Object.entries(environment)) {
       if (![PATHS.toLowerCase(), 'psmodulepath'].includes(name.toLowerCase())) child[name] = value;
     }
+    const fsSync = require('node:fs');
+    const devNull = require('node:os').devNull;
     const shell = path.win32.join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(SCRIPT, 'utf16le').toString('base64')];
-    require('node:child_process').execFile(shell, args, { env: child, timeout, windowsHide: true }, (error, stdout) => {
-      if (error) return reject(new Error(error.killed ? 'owner read timed out' : 'owner read failed'));
+    const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', SCRIPT];
+    let nulIn, nulErr, proc;
+    try {
+      // Match Rust's Stdio::null() with real NUL handles instead of libuv's
+      // 'ignore' (INVALID_HANDLE_VALUE), which hangs Windows PowerShell 5.1 on
+      // Windows 11 ARM64.
+      nulIn = fsSync.openSync(devNull, 'r');
+      nulErr = fsSync.openSync(devNull, 'w');
+      proc = require('node:child_process').spawn(shell, args, {
+        env: child,
+        windowsHide: true,
+        stdio: [nulIn, 'pipe', nulErr],
+      });
+    } catch {
+      return reject(new Error('owner read failed'));
+    } finally {
+      if (nulIn !== undefined) { try { fsSync.closeSync(nulIn); } catch {} }
+      if (nulErr !== undefined) { try { fsSync.closeSync(nulErr); } catch {} }
+    }
+    let stdout = '', settled = false, timedOut = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { proc.kill(); } catch {}
+      try { proc.stdout.destroy(); } catch {}
+      try { proc.unref(); } catch {}
+      finish(new Error('owner read timed out'));
+    }, timeout);
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', chunk => {
+      stdout += chunk;
+      if (stdout.length > 1024 * 1024) {
+        try { proc.kill(); } catch {}
+        try { proc.stdout.destroy(); } catch {}
+        try { proc.unref(); } catch {}
+        finish(new Error('owner read failed'));
+      }
+    });
+    proc.on('error', () => finish(new Error('owner read failed')));
+    proc.on('close', code => {
+      if (timedOut) return finish(new Error('owner read timed out'));
+      if (code !== 0) return finish(new Error('owner read failed'));
       const lines = stdout.trim().split(/\r?\n/).map(line => SID.test(line) ? line : null);
-      if (lines.length !== paths.length + 1) return reject(new Error('owner read failed'));
-      resolve({ user: lines[0], owners: lines.slice(1) });
+      if (lines.length !== paths.length + 1) return finish(new Error('owner read failed'));
+      finish(null, { user: lines[0], owners: lines.slice(1) });
     });
   });
 }

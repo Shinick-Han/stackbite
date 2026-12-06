@@ -56,7 +56,7 @@ function zip(records) {
   return Buffer.concat([...local, directory, end]);
 }
 function fixture(platform = 'linux', changes = {}, extraFiles = {}, arch = platform === 'darwin' ? 'arm64' : 'x64') {
-  const host = platform === 'win32' ? 'windows-x64' : platform === 'darwin' ? (arch === 'x64' ? 'macos-x86_64' : 'macos-arm64') : 'linux-x86_64';
+  const host = { 'win32-x64': 'windows-x64', 'win32-arm64': 'windows-arm64', 'linux-x64': 'linux-x86_64', 'linux-arm64': 'linux-arm64', 'darwin-x64': 'macos-x86_64', 'darwin-arm64': 'macos-arm64' }[`${platform}-${arch}`];
   const root = `stackbite-${VERSION}-${host}-${COMMIT.slice(0, 12)}`;
   const asset = root + (platform === 'win32' ? '.zip' : '.tar.gz');
   const metadata = Buffer.from(JSON.stringify({ version: VERSION, commit: COMMIT, product: 'Stackbite', command: 'stackbite', platform: host, ...changes }));
@@ -75,12 +75,22 @@ function fixture(platform = 'linux', changes = {}, extraFiles = {}, arch = platf
   const manifest = { schema: 1, version: VERSION, commit: COMMIT, repository: 'Shinick-Han/stackbite', platforms: { [`${platform}-${arch}`]: pinned } };
   return { bytes, pinned, manifest, root, files, image };
 }
-// Validation fixtures contain inert image bytes. Replace only the engine's
-// publication subprocess at that boundary; publication.test.js runs the real
-// Python record-install producer and OS gates instead.
+async function safeDirectory(directory) {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { exists } = require('../lib/common');
+  const parent = path.dirname(directory);
+  if (parent !== directory) await safeDirectory(parent);
+  if (!await exists(directory)) {
+    try { await fs.mkdir(directory, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+  const info = await fs.lstat(directory);
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Cache directory contains a link or non-directory');
+}
+// Validation fixtures contain inert image bytes. The publication double
+// places those bytes where the launcher can validate the resulting image.
 async function publishFixture(payload, target, spec, { existing }) {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
-  const { safeDirectory, exists, inside } = require('../lib/common');
+  const { exists, inside } = require('../lib/common');
   // Inert images may only land in a disposable area, never an installed root.
   if (!inside(path.resolve(os.tmpdir()), path.resolve(target))) throw new Error(`fixture publication outside the temporary area: ${target}`);
   if (existing || payload === target) return;
@@ -133,4 +143,56 @@ function zipExtract(host = process.platform) {
   if (host === 'win32') return extractArchive;
   return (archive, destination, spec) => extractArchive(archive, destination, spec, { spawnImpl: zipTarStandIn });
 }
-module.exports = { COMMIT, digest, tar, zip, fixture, publishFixture, zipTarStandIn, zipExtract };
+async function snapshot(directory) {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const out = {};
+  async function walk(current) {
+    for (const name of (await fs.readdir(current)).sort()) {
+      const target = path.join(current, name), info = await fs.lstat(target);
+      const relative = path.relative(directory, target).split(path.sep).join('/');
+      if (info.isDirectory()) { out[relative + '/'] = true; await walk(target); }
+      else out[relative] = createHash('sha256').update(await fs.readFile(target)).digest('hex');
+    }
+  }
+  await walk(directory);
+  return out;
+}
+async function area(t, prefix, leaves = {}) {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const environment = {};
+  for (const [key, leaf] of Object.entries({ HOME: 'home', USERPROFILE: 'home', LOCALAPPDATA: 'local',
+    XDG_DATA_HOME: 'data', XDG_STATE_HOME: 'states', XDG_CACHE_HOME: 'cache', ...leaves })) environment[key] = path.join(directory, leaf);
+  const root = process.platform === 'win32' ? path.join(environment.LOCALAPPDATA, 'Stackbite') : path.join(environment.XDG_DATA_HOME, 'stackbite');
+  return { directory, environment, root, app: path.join(root, 'app') };
+}
+async function installImage(value, home) {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  for (const [name, bytes] of Object.entries(value.files)) {
+    await fs.mkdir(path.dirname(path.join(home, name)), { recursive: true });
+    await fs.writeFile(path.join(home, name), bytes, { mode: name === value.image ? 0o755 : 0o644 });
+  }
+  return home;
+}
+async function writeLocator(root, home, state, id, extra = {}) {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  await fs.mkdir(root, { recursive: true });
+  const file = path.join(root, 'default-install.json');
+  await fs.writeFile(file, JSON.stringify({ home, state, installation_id: id, ...extra }));
+  return file;
+}
+async function owned(t, prefix) {
+  const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
+  const area = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rm(area, { recursive: true, force: true }));
+  const environment = {};
+  for (const [key, value] of Object.entries(process.env)) if (['SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATH', 'PATHEXT'].includes(key.toUpperCase())) environment[key] = value;
+  for (const [key, name] of Object.entries({ HOME: 'home', USERPROFILE: 'home', LOCALAPPDATA: 'local', APPDATA: 'config',
+    XDG_DATA_HOME: 'data', XDG_STATE_HOME: 'states', XDG_CACHE_HOME: 'cache', STACKBITE_STATE_DIR: 'state' })) environment[key] = path.join(area, name);
+  const root = path.join(area, process.platform === 'win32' ? 'local/Stackbite' : 'data/stackbite');
+  const cache = process.platform === 'win32' ? path.join(root, 'cache') : path.join(area, 'cache/stackbite');
+  const value = fixture(process.platform, {}, { [process.platform === 'win32' ? 'install.ps1' : 'install.sh']: Buffer.from('# inert installer') }, process.arch);
+  return { area, environment, root, cache, app: path.join(root, 'app'), value };
+}
+module.exports = { COMMIT, digest, tar, zip, fixture, publishFixture, zipTarStandIn, zipExtract, snapshot, area, installImage, writeLocator, owned };

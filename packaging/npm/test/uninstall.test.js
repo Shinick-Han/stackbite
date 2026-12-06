@@ -5,9 +5,9 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { main } = require('../lib/bootstrap');
-const { fixture } = require('./fixtures');
+const { fixture, publishFixture } = require('./fixtures');
 const { registration, removeRegistration } = require('../lib/uninstall-registration');
-const { explicitApply, descriptor, resumeWithoutRuntime } = require('../lib/uninstall-registration');
+const { explicitApply, descriptor, resumeWithoutRuntime, processesDone } = require('../lib/uninstall-registration');
 const { createHash } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 
@@ -126,6 +126,70 @@ test('missing runtime resumes only the exact pinned accepted journal capsule wit
   record.processes_settled = false;
   await fs.writeFile(journal, JSON.stringify(record));
   assert.equal(await resumeWithoutRuntime(['delete'], {}, launch, { installRoot: root, platform: 'linux' }), null);
+});
+
+// X1: the same table as the Rust regression
+// `w122_p04_x1_one_finalize_eligibility_contract`; every reader decides alike.
+test('one finalize-eligibility contract: released only over a validated waiver, never settled', () => {
+  const entry = { bytes: 'x', sha256: 'a'.repeat(64), waived: ['evidence_unreadable'], report: {}, signalled: false };
+  const released = waived => ({ processes_settled: false, processes_released: true, waived_recovery_members: waived });
+  const cases = [
+    ['settled', { processes_settled: true }, true],
+    ['released_valid', released({ s: [entry] }), true],
+    ['released_signalled', released({ s: [{ ...entry, signalled: true }] }), false],
+    ['released_empty', released({ s: [] }), false],
+    ['released_no_map', released([entry]), false],
+    ['released_bad_hash', released({ s: [{ ...entry, sha256: 'A'.repeat(64) }] }), false],
+    ['released_short_hash', released({ s: [{ ...entry, sha256: 'a' }] }), false],
+    ['released_no_bytes', released({ s: [{ ...entry, bytes: null }] }), false],
+    ['released_no_reason', released({ s: [{ ...entry, waived: [] }] }), false],
+    ['released_bad_report', released({ s: [{ ...entry, report: 'r' }] }), false],
+    ['released_non_array', released({ s: [entry], t: 'x' }), false],
+    ['valid_not_released', { processes_released: false, waived_recovery_members: { s: [entry] } }, false],
+    ['released_without_waiver', { processes_released: true }, false],
+    ['settled_truthy', { processes_settled: 1 }, false],
+    ['nothing', {}, false],
+  ];
+  for (const [name, record, done] of cases) assert.equal(processesDone(record), done, name);
+});
+
+test('missing runtime continues a waived accepted journal only over a validated released waiver', async t => {
+  const { prefix } = await registered(t);
+  const root = path.join(prefix, 'Stackbite');
+  await fs.mkdir(root);
+  const journal = path.join(root, '.stackbite-uninstall.json'), helper = journal.replace(/\.json$/, '.sh');
+  const bytes = Buffer.from('#!/bin/sh\n# inert test capsule\n');
+  await fs.writeFile(helper, bytes);
+  const capsule = journal.replace(/\.json$/, '.cleanup'), nativeBytes = Buffer.from('inert current native capsule');
+  await fs.writeFile(capsule, nativeBytes);
+  const entry = { bytes: 'x', sha256: createHash('sha256').update('"x"').digest('hex'),
+    waived: ['evidence_unreadable'], report: { request_id: 'same-removal' }, signalled: false };
+  const record = { schema: 'stackbite.uninstall.v1', accepted: true, processes_settled: false,
+    processes_released: true, waived_recovery_members: { [path.join(root, 'state')]: [entry] },
+    request_id: 'same-removal', install_identity: { root, incarnation: 'a'.repeat(32) },
+    recovery_command: ['sh', helper], helper_files: [
+      { path: helper, sha256: createHash('sha256').update(bytes).digest('hex') },
+      { path: capsule, sha256: createHash('sha256').update(nativeBytes).digest('hex') }] };
+  const calls = [], launch = async (...args) => { calls.push(args); return { code: 2, signal: null }; };
+  const options = { installRoot: root, platform: 'linux' };
+  // Adverse: an unvalidated or unreleased waiver continues nothing.
+  for (const change of [{ processes_released: false },
+    { waived_recovery_members: { s: [{ ...entry, signalled: true }] } },
+    { waived_recovery_members: {} }]) {
+    await fs.writeFile(journal, JSON.stringify({ ...record, ...change }));
+    const before = await fs.readFile(journal);
+    assert.equal(await resumeWithoutRuntime(['uninstall'], {}, launch, options), null);
+    assert.deepEqual(await fs.readFile(journal), before);
+  }
+  assert.equal(calls.length, 0);
+  // Positive: the exact pinned capsule continues; the journal is never rewritten
+  // and stays never settled.
+  await fs.writeFile(journal, JSON.stringify(record));
+  const before = await fs.readFile(journal);
+  assert.deepEqual(await resumeWithoutRuntime(['uninstall'], {}, launch, options), { code: 2, signal: null });
+  assert.deepEqual(calls[0].slice(0, 2), ['sh', [helper]]);
+  assert.deepEqual(await fs.readFile(journal), before);
+  assert.equal(JSON.parse(before).processes_settled, false);
 });
 
 
@@ -420,4 +484,102 @@ for (const keepEntry of [false, true]) test(`npm-only partial shim/lib removal r
   assert.equal((await fs.stat(path.join(root,'.nvm/.git'))).isDirectory(),true);
   assert.equal(await fs.readFile(path.join(root,'.nvm/foreign-source'),'utf8'),'nvm source');
   assert.equal(await fs.readFile(path.join(path.dirname(packageRoot),'unrelated/package.json'),'utf8'),'{"name":"unrelated"}');
+});
+
+// AW05 CE2 / N10 at the product entry: a cached runtime with no verified npm CLI.
+async function cachedWithoutNpm(t) {
+  const area = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-npm-absent-')));
+  t.after(() => fs.rm(area, { recursive: true, force: true }));
+  const prefix = path.join(area, "prefix $HOME `x 'q'");
+  const packageRoot = path.join(prefix, 'lib', 'node_modules', 'stackbite');
+  await fs.mkdir(packageRoot, { recursive: true });
+  await fs.writeFile(path.join(packageRoot, 'package.json'), '{"name":"stackbite"}');
+  const node = path.join(area, 'node A', 'bin', 'node');
+  await fs.mkdir(path.dirname(node), { recursive: true });
+  await fs.writeFile(node, 'inert node without npm');
+  const sample = fixture('linux'), calls = [];
+  let exit = { code: 0, signal: null }, during = async () => {};
+  const noResolve = () => { const error = new Error('fixture: no module resolution'); error.code = 'MODULE_NOT_FOUND'; throw error; };
+  const options = { manifest: sample.manifest, platform: 'linux', arch: 'x64', glibcVersionRuntime: '2.28',
+    cache: path.join(area, 'cache'), runtime: path.join(area, 'cache'), publishImpl: publishFixture,
+    packageRoot, nodeExecutable: node, resolve: noResolve, environment: { PATH: path.join(area, 'empty') }, progress: () => {},
+    downloadImpl: async (spec, target) => fs.writeFile(target, sample.bytes, { flag: 'wx' }),
+    spawnImpl(executable, args, spawnOptions) {
+      calls.push({ executable, args, environment: spawnOptions.env });
+      const child = new EventEmitter();
+      queueMicrotask(async () => { await during(); child.emit('exit', exit.code, exit.signal); });
+      return child;
+    } };
+  return { area, prefix, packageRoot, options, calls, setExit: value => { exit = value; }, setDuring: value => { during = value; } };
+}
+
+test('without npm a cached product still launches and removes natively; the registration residue keeps its next action (AW05 CE2)', async t => {
+  const c = await cachedWithoutNpm(t);
+  // Normal launch: no descriptor, no failure, the native runtime runs.
+  assert.deepEqual(await main(['--status'], c.options), { code: 0, signal: null });
+  assert.equal(c.calls.length, 1);
+  assert.deepEqual(c.calls[0].args, ['--status']);
+  assert.equal(Object.hasOwn(c.calls[0].environment, 'STACKBITE_NPM_REGISTRATION'), false);
+  // Explicit removal: native removal runs; its completion is reported apart from the npm residue.
+  let failure;
+  await assert.rejects(main(['uninstall', '--all', '--apply'], c.options), error => { failure = error; return true; });
+  assert.equal(c.calls.length, 2);
+  assert.equal(c.calls[1].executable, c.calls[0].executable);
+  assert.deepEqual(c.calls[1].args, ['uninstall', '--all', '--apply']);
+  assert.equal(Object.hasOwn(c.calls[1].environment, 'STACKBITE_NPM_REGISTRATION'), false);
+  assert.equal(failure.code, 'STACKBITE_NPM_REGISTRATION_REMAINS');
+  assert.equal(failure.nativeCompleted, true);
+  assert.equal(failure.registrationPrefix, c.prefix);
+  assert.match(failure.message, /^Stackbite native removal completed; the npm registration remains at /);
+  assert.ok(failure.message.endsWith(`Remove it with: npm uninstall --global --prefix '${c.prefix.replaceAll("'", "'\\''")}' stackbite`), failure.message);
+  assert.equal((await fs.stat(c.packageRoot)).isDirectory(), true);
+  // A native refusal or partial result stands as is and claims nothing about npm.
+  for (const code of [1, null]) {
+    c.setExit({ code, signal: code === null ? 'SIGTERM' : null });
+    assert.deepEqual(await main(['uninstall', '--all', '--apply'], c.options), { code, signal: code === null ? 'SIGTERM' : null });
+  }
+  // Previews never become removals.
+  c.setExit({ code: 0, signal: null });
+  assert.deepEqual(await main(['uninstall', '--preview'], c.options), { code: 0, signal: null });
+  // When the native runtime removed the registration itself (a saved locator record), success stands.
+  c.setDuring(() => fs.rm(c.packageRoot, { recursive: true }));
+  assert.deepEqual(await main(['uninstall', '--all', '--apply'], c.options), { code: 0, signal: null });
+});
+
+// ROOT-NPM-1: native exit 2 is the engine's pending answer. Without npm it
+// stands as pending; nothing claims native completion, and the retained npm
+// registration is left untouched. Only a later exit 0 reports completion.
+test('without npm a pending native removal (exit 2) stays pending and never claims completion (ROOT-NPM-1)', async t => {
+  const c = await cachedWithoutNpm(t);
+  assert.deepEqual(await main(['--status'], c.options), { code: 0, signal: null });
+  c.setExit({ code: 2, signal: null });
+  for (const argv of [['uninstall', '--all', '--apply'], ['uninstall', '--resume'], ['delete', '--yes']]) {
+    let outcome, failure;
+    try { outcome = await main(argv, c.options); } catch (error) { failure = error; }
+    assert.equal(failure, undefined, `${argv.join(' ')}: ${failure?.message} nativeCompleted=${failure?.nativeCompleted}`);
+    assert.deepEqual(outcome, { code: 2, signal: null });
+    assert.equal(Object.hasOwn(c.calls.at(-1).environment, 'STACKBITE_NPM_REGISTRATION'), false);
+    assert.equal((await fs.stat(path.join(c.packageRoot, 'package.json'))).isFile(), true);
+  }
+  // The same request finishing later (exit 0) is the only completion wording.
+  c.setExit({ code: 0, signal: null });
+  await assert.rejects(main(['uninstall', '--resume'], c.options),
+    { code: 'STACKBITE_NPM_REGISTRATION_REMAINS', nativeCompleted: true, message: /^Stackbite native removal completed;/ });
+});
+
+test('a verified npm still reaches native removal as the descriptor; other registration refusals still stop', async t => {
+  const c = await cachedWithoutNpm(t);
+  const npmRoot = path.join(c.area, 'npm C', 'lib', 'node_modules', 'npm');
+  await fs.mkdir(path.join(npmRoot, 'bin'), { recursive: true });
+  await fs.writeFile(path.join(npmRoot, 'package.json'), JSON.stringify({ name: 'npm', version: '11.0.0', bin: { npm: 'bin/npm-cli.js' } }));
+  await fs.writeFile(path.join(npmRoot, 'bin', 'npm-cli.js'), '// inert');
+  const options = { ...c.options, environment: { ...c.options.environment, npm_execpath: path.join(npmRoot, 'bin', 'npm-cli.js') } };
+  assert.deepEqual(await main(['--status'], options), { code: 0, signal: null });
+  assert.deepEqual(await main(['uninstall', '--all', '--apply'], options), { code: 0, signal: null });
+  assert.equal(c.calls[0].environment.STACKBITE_NPM_REGISTRATION, c.calls[1].environment.STACKBITE_NPM_REGISTRATION);
+  assert.deepEqual(JSON.parse(c.calls[1].environment.STACKBITE_NPM_REGISTRATION),
+    { root: c.packageRoot, prefix: c.prefix, node: c.options.nodeExecutable, cli: path.join(npmRoot, 'bin', 'npm-cli.js') });
+  await fs.writeFile(path.join(c.packageRoot, 'package.json'), '{"name":"unrelated"}');
+  await assert.rejects(main(['--status'], c.options), /Foreign npm package registration preserved/);
+  assert.equal(c.calls.length, 2);
 });

@@ -14,7 +14,7 @@ async function payload(t, platform, mode, arch = platform === 'darwin' ? 'arm64'
     ? Buffer.from(arch === 'x64' ? 'cffaedfe070000010000000002000000' : 'cffaedfe0c0000010000000002000000', 'hex') : Buffer.from('\x7fELFinert entry');
   const base = fixture(platform, {}, {}, arch);
   const info = { product: 'Stackbite', binary: 'stackbite-launcher', version: base.manifest.version,
-    commit: base.manifest.commit, target: {win32:'x86_64-pc-windows-msvc',linux:'x86_64-unknown-linux-gnu',darwin:arch === 'x64' ? 'x86_64-apple-darwin' : 'aarch64-apple-darwin'}[platform], protocol:1 };
+    commit: base.manifest.commit, target: { 'win32-x64': 'x86_64-pc-windows-msvc', 'win32-arm64': 'aarch64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu', 'darwin-x64': 'x86_64-apple-darwin', 'darwin-arm64': 'aarch64-apple-darwin' }[`${platform}-${arch}`], protocol: 1 };
   if (mode === 'identity') info.commit = 'b'.repeat(40);
   const manifest = { ...info, schema:'stackbite-rust-terminal-build-v1',
     binaries:{'stackbite-launcher':{path:entry,sha256:digest(image),build_info:info}},
@@ -83,3 +83,13 @@ test('Intel Mac bundled public entry requires x86_64 build identity and Mach-O',
   const bad = await payload(t, 'darwin', 'identity', 'x64');
   await assert.rejects(validatePayload(bad.root, bad.spec), /Native entry/);
 });
+
+for (const platform of ['win32', 'linux']) {
+  test(`ARM64 ${platform} bundled public entry requires aarch64 build identity`, async t => {
+    const p = await payload(t, platform, 'native', 'arm64');
+    const selected = platform === 'win32' ? 'stackbite.exe' : p.entry;
+    assert.equal(await validatePayload(p.root, p.spec), path.join(p.root, selected));
+    const bad = await payload(t, platform, 'identity', 'arm64');
+    await assert.rejects(validatePayload(bad.root, bad.spec), /Native entry/);
+  });
+}

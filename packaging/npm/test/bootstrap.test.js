@@ -24,7 +24,7 @@ async function owned(t) {
 const writeFixture = value => async (spec, target) => fs.writeFile(target, value.bytes, { flag: 'wx' });
 test('package contract has no install hook/runtime dependencies and ships only the bootstrapper', () => {
   const pkg = require('../../../package.json');
-  assert.equal(pkg.name, 'stackbite'); assert.match(pkg.version, /^\d+\.\d+\.\d+$/); assert.equal(pkg.license, 'MIT');
+  assert.equal(pkg.name, 'stackbite'); assert.match(pkg.version, /^\d+\.\d+\.\d+$/); assert.equal(pkg.license, 'SEE LICENSE IN LICENSE');
   assert.equal(pkg.engines.node, '>=20'); assert.equal(pkg.bin.stackbite, 'packaging/npm/bin/stackbite.js');
   assert.equal(pkg.dependencies, undefined); assert.equal(pkg.scripts.postinstall, undefined);
   assert.deepEqual(pkg.files, ['packaging/npm/bin/', 'packaging/npm/lib/', 'packaging/npm/release.json']);
@@ -32,11 +32,13 @@ test('package contract has no install hook/runtime dependencies and ships only t
 test('shipped pin identity is valid; unsupported architectures and alternate URLs fail before download', () => {
   const manifest = require('../release.json');
   for (const platform of ['win32', 'linux']) assert.equal(releaseSpec(manifest, platform, 'x64').version, VERSION);
-  for (const [platform, arch] of [['darwin', 'ia32'], ['linux', 'arm64'], ['win32', 'arm64']]) {
+  for (const [platform, arch] of [['darwin', 'ia32'], ['linux', 'ia32'], ['win32', 'ia32']]) {
     assert.throws(() => releaseSpec(manifest, platform, arch), /supported platforms/);
   }
-  if (manifest.platforms['darwin-x64']) assert.equal(releaseSpec(manifest, 'darwin', 'x64').version, VERSION);
-  else assert.throws(() => releaseSpec(manifest, 'darwin', 'x64'), /pinned release asset/);
+  for (const [platform, arch] of [['win32', 'arm64'], ['linux', 'arm64'], ['darwin', 'x64']]) {
+    if (manifest.platforms[`${platform}-${arch}`]) assert.equal(releaseSpec(manifest, platform, arch).version, VERSION);
+    else assert.throws(() => releaseSpec(manifest, platform, arch), /pinned release asset/);
+  }
   const value = fixture();
   value.manifest.platforms['linux-x64'].url += '?alternate=true';
   assert.throws(() => releaseSpec(value.manifest, 'linux', 'x64'), /pinned release asset/);
@@ -334,5 +336,27 @@ for (const arch of ['arm64', 'x64']) {
     await assert.rejects(ensureBinary(releaseSpec(wrongPlatform.manifest, 'darwin', arch), {
       cache: path.join(area, 'wrong-platform'), downloadImpl: writeFixture(wrongPlatform) }), /identity mismatch/);
     assert.throws(() => releaseSpec(other.manifest, 'darwin', arch), /pinned release asset/);
+  });
+}
+
+for (const [platform, host, ext] of [['win32', 'windows-arm64', '.zip'], ['linux', 'linux-arm64', '.tar.gz']]) {
+  test(`${platform} arm64 selects ${host} (${ext}) and refuses the x64 manifest or platform`, async t => {
+    if (process.platform !== 'win32' && platform === 'win32') return t.skip('ZIP extraction requires Windows native bsdtar');
+    const area = await owned(t), value = fixture(platform, {}, {}, 'arm64');
+    const runtime = platform === 'linux' ? { glibcVersionRuntime: '2.35' } : {};
+    const spec = releaseSpec(value.manifest, platform, 'arm64', runtime);
+    assert.equal(spec.key, `${platform}-arm64`);
+    assert.equal(spec.host, host);
+    assert.ok(spec.asset.endsWith(ext));
+    const installed = await ensureBinary(spec, { cache: path.join(area, 'cache'), downloadImpl: writeFixture(value) });
+    assert.equal(await validatePayload(installed.home, spec), installed.executable);
+    const other = fixture(platform, {}, {}, 'x64');
+    assert.throws(() => releaseSpec(other.manifest, platform, 'arm64', runtime), /pinned release asset/);
+    const wrongPlatform = fixture(platform, { platform: platform === 'win32' ? 'windows-x64' : 'linux-x86_64' }, {}, 'arm64');
+    await assert.rejects(ensureBinary(releaseSpec(wrongPlatform.manifest, platform, 'arm64', runtime), {
+      cache: path.join(area, 'wrong-platform'), downloadImpl: writeFixture(wrongPlatform) }), /identity mismatch/);
+    if (platform === 'linux') {
+      assert.throws(() => releaseSpec(value.manifest, 'linux', 'arm64', { glibcVersionRuntime: undefined }), /Alpine\/musl Linux is unsupported/);
+    }
   });
 }

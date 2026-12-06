@@ -42,6 +42,11 @@ async function symlink(t, target, file) {
 async function npmLink(t, c) {
   return symlink(t, '../lib/node_modules/stackbite/packaging/npm/bin/stackbite.js', c.shim);
 }
+// On elevated Windows, NTFS stores symlink targets with backslashes.
+const readlinkPosix = async file => {
+  const target = await fs.readlink(file);
+  return process.platform === 'win32' ? target.replace(/\\/g, '/') : target;
+};
 
 for (const platform of ['linux', 'darwin']) for (const present of [false, true]) {
   test(`fresh ${platform} setup with default npm prefix and own link=${present}`, async t => {
@@ -51,7 +56,7 @@ for (const platform of ['linux', 'darwin']) for (const present of [false, true])
     await assert.rejects(fs.stat(c.root), { code: 'ENOENT' });
     assert.deepEqual(await main(['setup'], c.options), { code: 0, signal: null });
     assert.deepEqual(c.counts(), [1, 1]);
-    if (present) assert.equal(await fs.readlink(c.shim), '../lib/node_modules/stackbite/packaging/npm/bin/stackbite.js');
+    if (present) assert.equal(await readlinkPosix(c.shim), '../lib/node_modules/stackbite/packaging/npm/bin/stackbite.js');
   });
 }
 
@@ -97,8 +102,9 @@ for (const platform of ['linux', 'darwin']) {
       if (kind === 'command-chain') await fs.symlink(c.entry, path.join(lib, 'entry-alias'), 'file');
       if (kind === 'parent') await fs.mkdir(path.join(lib, 'child'));
       if (kind === 'deleted-entry') await fs.unlink(c.entry);
-      if (kind.startsWith('redirect')) {
-        // This is the actual OS target, despite path.resolve canceling redirect/..
+      if (kind.startsWith('redirect') && process.platform !== 'win32') {
+        // On POSIX, `..` traverses the symlink target before ascending;
+        // Win32 lexically cancels `redirect\..` before resolving reparse points.
         assert.equal(path.resolve(path.dirname(c.shim), target), c.entry);
         assert.equal(await fs.realpath(c.shim), foreignEntry);
         assert.notEqual(await fs.realpath(c.shim), c.entry);
@@ -107,13 +113,44 @@ for (const platform of ['linux', 'darwin']) {
       else assert.equal(await ownCommandLink(c.shim, c.packageRoot, platform), false);
       await assert.rejects(main(['setup'], c.options), /kind=symlink|ENOENT/);
       assert.deepEqual(c.counts(), [0, 0]);
-      assert.equal(await fs.readlink(c.shim), target);
+      assert.equal(await readlinkPosix(c.shim), process.platform === 'win32' ? target.replace(/\\/g, '/') : target);
       assert.equal(await fs.readFile(foreignEntry, 'utf8'), '// foreign command');
       if (kind === 'deleted-entry') await assert.rejects(fs.lstat(c.entry), { code: 'ENOENT' });
       else assert.equal(await fs.readFile(c.entry, 'utf8'), '// inert npm entry');
       await assert.rejects(fs.stat(path.join(c.root, 'default-install.json')), { code: 'ENOENT' });
     });
   }
+}
+// LX (smoke R06): npm's prefix is ~/.local and ~/.local is a link. node runs
+// the package from its resolved path, so its prefix is the link's target; npm's
+// own command link at the launcher path is still recognised, not refused.
+for (const platform of ['linux', 'darwin']) {
+  test(`fresh ${platform} setup with npm's prefix at a linked ~/.local keeps npm's own link`, async t => {
+    const c = await fresh(t, platform);
+    const real = path.join(c.area, 'dotlocal-real'), local = path.join(c.home, '.local');
+    await fs.rename(local, real);
+    try { await fs.symlink(real, local, 'dir'); }
+    catch (error) {
+      if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+      t.skip('Windows host does not permit directory symlinks'); return;
+    }
+    c.options.packageRoot = path.join(real, 'lib/node_modules/stackbite');
+    if (!await npmLink(t, c)) return;
+    // The engine's --record-install resolves its target's parent through the
+    // user's layout link (layout_links::arguments); the inert publisher does too.
+    const publish = c.options.publishImpl;
+    c.options.publishImpl = (payload, target, ...rest) => {
+      const relative = path.relative(local, target);
+      assert.ok(relative && !relative.startsWith('..') && !path.isAbsolute(relative), target);
+      return publish(payload, path.join(real, relative), ...rest);
+    };
+    assert.equal(await ownCommandLink(c.shim, c.options.packageRoot, platform), false);
+    assert.deepEqual(await main(['setup'], c.options), { code: 0, signal: null });
+    assert.deepEqual(c.counts(), [1, 1]);
+    assert.equal(await readlinkPosix(c.shim), '../lib/node_modules/stackbite/packaging/npm/bin/stackbite.js');
+    assert.equal((await fs.lstat(local)).isSymbolicLink(), true);
+    assert.equal((await fs.readdir(path.join(real, 'share/stackbite/app'))).length, 1);
+  });
 }
 test('foreign symlink fails before download with safe path and observed kind', async t => {
   const c = await fresh(t); if (!await symlink(t, c.entry + '.foreign', c.shim)) return;

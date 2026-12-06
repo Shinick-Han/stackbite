@@ -59,13 +59,4 @@ async function readSmall(filename, maximum = LIMITS.metadata) {
 async function exists(filename) {
   try { await fs.lstat(filename); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 }
-async function safeDirectory(directory) {
-  const parent = path.dirname(directory);
-  if (parent !== directory) await safeDirectory(parent);
-  if (!await exists(directory)) {
-    try { await fs.mkdir(directory, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
-  }
-  const info = await fs.lstat(directory);
-  if (!info.isDirectory() || info.isSymbolicLink()) fail('Cache directory contains a link or non-directory');
-}
-module.exports = { LIMITS, fail, memberPath, inside, hashFile, hashFileSync, readSmall, exists, safeDirectory };
+module.exports = { LIMITS, fail, memberPath, inside, hashFile, hashFileSync, readSmall, exists };

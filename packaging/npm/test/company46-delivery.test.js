@@ -9,7 +9,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { main } = require('../lib/bootstrap');
-const { fixture, tar, zip, digest, zipExtract } = require('./fixtures');
+const { fixture, tar, zip, digest, zipExtract, snapshot } = require('./fixtures');
 
 const INCARNATION = 'b'.repeat(32);
 const arch = platform => platform === 'darwin' ? 'arm64' : 'x64';
@@ -38,20 +38,6 @@ async function company(t, platform, changes = {}) {
   const cache = path.join(area, 'cache');
   await fs.mkdir(path.join(cache, 'v1-' + 'c'.repeat(64)), { recursive: true });
   return { area, environment, root, journal, record, cache };
-}
-
-async function snapshot(directory) {
-  const out = {};
-  async function walk(current) {
-    for (const name of (await fs.readdir(current)).sort()) {
-      const target = path.join(current, name), info = await fs.lstat(target);
-      const relative = path.relative(directory, target).split(path.sep).join('/');
-      if (info.isDirectory()) { out[relative + '/'] = true; await walk(target); }
-      else out[relative] = createHash('sha256').update(await fs.readFile(target)).digest('hex');
-    }
-  }
-  await walk(directory);
-  return out;
 }
 
 function options(platform, sample, base, overrides = {}) {
