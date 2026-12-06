@@ -1,7 +1,7 @@
 {
   "schema": "stackbite.macrel.pin.v1",
   "repository": "shinick-dev/stackbite",
-  "commit": "0959217b6d46a1e46996b36b99ab8ce0d8a78567",
+  "commit": "d1493de1efc4c9d92d619bacd3051820976caf8b",
   "version": "0.8.7",
   "toolchain": "1.99.1",
   "msrv": "1.85.1",
