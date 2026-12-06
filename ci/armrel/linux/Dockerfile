@@ -9,5 +9,6 @@ RUN install -D -m 0644 /usr/lib64/python3.12/LICENSE.txt /usr/lib/python3.12/LIC
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none \
  && /opt/cargo/bin/rustup toolchain install "$TOOLCHAIN" --profile minimal --component llvm-tools \
+ && /opt/cargo/bin/rustup target add --toolchain "$TOOLCHAIN" x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
  && /opt/cargo/bin/rustup toolchain install "$MSRV" --profile minimal \
  && chmod -R a+rX /opt/rustup /opt/cargo

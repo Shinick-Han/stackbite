@@ -1,23 +1,24 @@
 {
   "schema": "stackbite.armrel.pin.v1",
   "repository": "shinick-dev/stackbite",
-  "commit": "a4a7534cb3261d698ff654975601152aaa68263c",
-  "version": "0.8.3",
-  "toolchain": "1.98.1",
+  "commit": "0959217b6d46a1e46996b36b99ab8ce0d8a78567",
+  "version": "0.8.7",
+  "toolchain": "1.99.1",
   "msrv": "1.85.1",
-  "zig": {
-    "linux": {
-      "url": "https://ziglang.org/download/0.16.0/zig-aarch64-linux-0.16.0.tar.xz",
-      "sha256": "ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17"
-    },
+  "baseline": {
     "windows": {
-      "url": "https://ziglang.org/download/0.16.0/zig-x86_64-windows-0.16.0.zip",
-      "sha256": "68659eb5f1e4eb1437a722f1dd889c5a322c9954607f5edcf337bc3684a75a7e"
+      "name": "stackbite-0.8.3-windows-arm64-a4a7534cb326.zip",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.3/stackbite-0.8.3-windows-arm64-a4a7534cb326.zip",
+      "sha256": "90df79cf7b9e23d99a079cd8e17594d9c9a2a009d2d6ec87271e5531038af5a6"
+    },
+    "linux": {
+      "name": "stackbite-0.8.5-linux-arm64-0ea91a18197c.tar.gz",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.5/stackbite-0.8.5-linux-arm64-0ea91a18197c.tar.gz",
+      "sha256": "1c5e60cea389dcf673e6dc6e1cf32725022087d76c3d1051537cf825ae1759df"
     }
   },
   "conpty": {
     "url": "https://www.nuget.org/api/v2/package/Microsoft.Windows.Console.ConPTY/1.24.260710001",
     "sha256": "175640566a3b59c4b132070ee96c2c77e5ab7edd2e92732a5eb3610bbf63d90e"
-  },
-  "catalog_sha256": "af8b95b9bc506ff066884b368322606fc37132e475737fd65e3b65e527b1c45f"
+  }
 }
