@@ -98,6 +98,7 @@ async function damagedOutcome(error, argv, spec, damaged, environment, options) 
 }
 async function main(argv = process.argv.slice(2), options = {}) {
   const setup = parseSetup(argv);
+  if (setup && setup.help) { (options.stdout || process.stdout).write('Usage: stackbite setup [--check]\n'); return { code: 0, signal: null }; }
   const removing = ['uninstall', 'delete'].includes(argv[0]);
   const manifest = options.manifest || require('../release.json');
   const platform = options.platform || process.platform;

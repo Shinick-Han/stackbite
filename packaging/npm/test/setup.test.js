@@ -104,6 +104,20 @@ test('missing cache/check is read-only even with missing parents or a different 
   assert.deepEqual(await fs.readdir(area), []);
 });
 
+test('setup --help and -h print the usage offline and exit 0', async t => {
+  const area = await owned(t), config = options(area);
+  config.downloadImpl = () => assert.fail('help must not download');
+  for (const flag of ['--help', '-h']) {
+    assert.deepEqual(parseSetup(['setup', flag]), { help: true });
+    const stdout = [];
+    const result = await withoutWrites(() => main(['setup', flag], { ...config, stdout: { write: text => stdout.push(text) } }));
+    assert.deepEqual(result, { code: 0, signal: null });
+    assert.deepEqual(stdout, ['Usage: stackbite setup [--check]\n']);
+    assert.deepEqual(config.output, []);
+  }
+  assert.deepEqual(await fs.readdir(area), []);
+});
+
 test('invalid setup arguments fail before cache access or download', async t => {
   const area = await owned(t), config = options(area);
   await withoutWrites(() => assert.rejects(main(['setup', '--check', 'room'], config), /Usage/));

@@ -4,6 +4,7 @@ function parseSetup(argv) {
   if (argv[0] !== 'setup') return null;
   if (argv.length === 1) return { checkOnly: false };
   if (argv.length === 2 && argv[1] === '--check') return { checkOnly: true };
+  if (argv.length === 2 && ['--help', '-h'].includes(argv[1])) return { help: true };
   throw new Error('Usage: stackbite setup [--check]');
 }
 
