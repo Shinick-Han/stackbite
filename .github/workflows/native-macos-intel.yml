@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: stackbite-native-macos-intel-088
+  group: stackbite-native-macos-intel-088-r2
   cancel-in-progress: false
 jobs:
   native-intel:

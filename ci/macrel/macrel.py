@@ -9,7 +9,7 @@ import hashlib, json, os, pathlib, platform, shutil, subprocess, sys, tarfile, t
 HERE = pathlib.Path(__file__).resolve().parent
 PIN = json.loads((HERE / 'pin.json').read_text(encoding='utf-8'))
 CERT = HERE / 'diagnostics-recipient.pem'
-CERT_SHA256 = '44acac29d2f6207c7eacf8980130e95d6e2b98fa8069f9546a093dfc23fdf0f6'
+CERT_SHA256 = 'ff24326c7feff9acde2859b0d88cfa7e29da5f7ec926b8ed5c964b4d043b5520'
 KEEP = 32 << 20
 BINS = ['stackbite-agent', 'stackbite-launcher', 'stackbite-managementd', 'stackbite-terminald', 'stackbite-tui']
 SECRETS = ('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_CACHE_URL',
