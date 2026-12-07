@@ -1,8 +1,8 @@
 {
   "schema": "stackbite.macrel.pin.v1",
   "repository": "shinick-dev/stackbite",
-  "commit": "d1493de1efc4c9d92d619bacd3051820976caf8b",
-  "version": "0.8.7",
+  "commit": "9c20bca8f1a70db1d2a794a8f633d5356b5b529d",
+  "version": "0.8.8",
   "toolchain": "1.99.1",
   "msrv": "1.85.1",
   "deployment_target": "13.0",
@@ -13,9 +13,9 @@
       "reviewed_pins": "mac-reviewed-pins-aarch64.json",
       "cryptography": "50.0.2",
       "baseline": {
-        "name": "stackbite-0.8.3-macos-arm64-a4a7534cb326.tar.gz",
-        "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.3/stackbite-0.8.3-macos-arm64-a4a7534cb326.tar.gz",
-        "sha256": "839f23297bbdb617c568fd886a84969deb6ab5e29f5b2e566d93f02514895e29"
+        "name": "stackbite-0.8.7-macos-arm64-d1493de1efc4.tar.gz",
+        "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.7/stackbite-0.8.7-macos-arm64-d1493de1efc4.tar.gz",
+        "sha256": "050f45441a610f7bb3dcd087b7824a85f4a2e156c184391ffbb33faa75036029"
       }
     },
     "macos-x86_64": {
@@ -24,9 +24,9 @@
       "reviewed_pins": "mac-reviewed-pins-x86_64.json",
       "cryptography": "48.0.1",
       "baseline": {
-        "name": "stackbite-0.8.3-macos-x86_64-a4a7534cb326.tar.gz",
-        "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.3/stackbite-0.8.3-macos-x86_64-a4a7534cb326.tar.gz",
-        "sha256": "7a617b21954986bdf2ca878e8f657dd3eda3939444770bb4a5517be97861f40a"
+        "name": "stackbite-0.8.7-macos-x86_64-d1493de1efc4.tar.gz",
+        "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.8.7/stackbite-0.8.7-macos-x86_64-d1493de1efc4.tar.gz",
+        "sha256": "5f7930b0c51011e53f4a51cef0f3006c40506c39fb3f289ad4356b37686cf840"
       }
     }
   }

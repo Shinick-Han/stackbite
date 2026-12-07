@@ -1,11 +1,11 @@
-name: StackBite native macOS arm64 0.8.7 (private source)
-run-name: native-macos-arm64-087-${{ github.run_id }}
+name: StackBite native macOS arm64 0.8.8 (private source)
+run-name: native-macos-arm64-088-${{ github.run_id }}
 on:
   workflow_dispatch: {}
 permissions:
   contents: read
 concurrency:
-  group: stackbite-native-macos-arm64-087
+  group: stackbite-native-macos-arm64-088
   cancel-in-progress: false
 jobs:
   native-arm64:

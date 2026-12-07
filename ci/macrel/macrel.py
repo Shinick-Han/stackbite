@@ -238,21 +238,32 @@ def mode_run():
     call('archive', publish)
 
     built = ok
-    qroot = pathlib.Path(tempfile.mkdtemp(prefix='q087-', dir='/private/tmp'))
+    qroot = pathlib.Path(tempfile.mkdtemp(prefix='q088-', dir='/private/tmp'))
     os.chmod(qroot, 0o700)
+    (qroot / 't').mkdir(mode=0o700)
     qa = clean(os.environ)
+    test_env = dict(build_env)
+    test_env.pop('STACKBITE_STATE_DIR', None)
+    test_env.pop('STACKBITE_RELEASE_COMMIT', None)
+    test_env['TMPDIR'] = str(qroot / 't')
+    test_env['PATH'] = f"{tc_bin}:{build_env['PATH']}"
+    test_env['RUSTC'] = str(tc_bin / 'rustc')
     checks = [
         ('lifecycle-single', [venv_py, '-B', 'scripts/qa/lifecycle_regression.py', '--bundle', bundle,
-                              '--qa-root', qroot / 'ls', '--expect-commit', commit, '--expect-version', version], 3600),
+                              '--qa-root', qroot / 'ls', '--expect-commit', commit, '--expect-version', version], 3600, qa),
         ('lifecycle-update', [venv_py, '-B', 'scripts/qa/lifecycle_regression.py', '--bundle', bundle,
                               '--qa-root', qroot / 'lu', '--expect-commit', commit, '--expect-version', version,
-                              '--old-bundle', old_bundle], 3600),
+                              '--old-bundle', old_bundle], 3600, qa),
         ('smoke', [venv_py, '-B', 'scripts/qa/smoke/smoke.py', '--bundle', bundle,
-                   '--root', qroot / 'sm', '--receipt', private / 'smoke.json'], 5400),
+                   '--root', qroot / 'sm', '--receipt', private / 'smoke.json'], 5400, qa),
+        ('rust-unit-tests', [tc_bin / 'cargo', 'test', '--manifest-path', source / 'rust/Cargo.toml',
+                             '--locked', '--target-dir', work / 'test-target',
+                             '-p', 'stackbite-terminal-daemon', '-p', 'stackbite-terminal-surface',
+                             '-p', 'stackbite-terminal-tui-shell', '-p', 'stackbite-management', '--lib'], 1800, test_env),
     ]
-    for name, argv, timeout in checks:
+    for name, argv, timeout, check_env in checks:
         ok = built
-        run(name, argv, timeout, environment=qa)
+        run(name, argv, timeout, environment=check_env)
     ok = built and all(item['status'] == 'passed' for item in steps)
 
     for tag, sub in (('ls', 'result.json'), ('lu', 'result.json')):
