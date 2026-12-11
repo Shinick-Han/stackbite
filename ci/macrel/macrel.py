@@ -9,7 +9,7 @@ import hashlib, json, os, pathlib, platform, shutil, subprocess, sys, tarfile, t
 HERE = pathlib.Path(__file__).resolve().parent
 PIN = json.loads((HERE / 'pin.json').read_text(encoding='utf-8'))
 CERT = HERE / 'diagnostics-recipient.pem'
-CERT_SHA256 = 'ff24326c7feff9acde2859b0d88cfa7e29da5f7ec926b8ed5c964b4d043b5520'
+CERT_SHA256 = '06d993c89c3843e3ac8192b560fd383fbfcbdbf3179f37099dd25c9656c5d2f0'
 KEEP = 32 << 20
 BINS = ['stackbite-agent', 'stackbite-launcher', 'stackbite-managementd', 'stackbite-terminald', 'stackbite-tui']
 SECRETS = ('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_CACHE_URL',
@@ -238,7 +238,7 @@ def mode_run():
     call('archive', publish)
 
     built = ok
-    qroot = pathlib.Path(tempfile.mkdtemp(prefix='q088-', dir='/private/tmp'))
+    qroot = pathlib.Path(tempfile.mkdtemp(prefix='q090-', dir='/private/tmp'))
     os.chmod(qroot, 0o700)
     (qroot / 't').mkdir(mode=0o700)
     qa = clean(os.environ)
@@ -259,7 +259,7 @@ def mode_run():
         ('rust-unit-tests', [tc_bin / 'cargo', 'test', '--manifest-path', source / 'rust/Cargo.toml',
                              '--locked', '--target-dir', work / 'test-target',
                              '-p', 'stackbite-terminal-daemon', '-p', 'stackbite-terminal-surface',
-                             '-p', 'stackbite-terminal-tui-shell', '-p', 'stackbite-management', '--lib'], 1800, test_env),
+                             '-p', 'stackbite-terminal-tui-shell', '-p', 'stackbite-management', '--lib', '--', '--test-threads=4'], 1800, test_env),
     ]
     for name, argv, timeout, check_env in checks:
         ok = built

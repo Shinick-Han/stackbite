@@ -1,11 +1,11 @@
 name: StackBite native macOS Intel x86_64 0.8.8 (private source)
-run-name: native-macos-intel-088-${{ github.run_id }}
+run-name: native-macos-intel-090-${{ github.run_id }}
 on:
   workflow_dispatch: {}
 permissions:
   contents: read
 concurrency:
-  group: stackbite-native-macos-intel-088-r2
+  group: stackbite-native-macos-intel-090
   cancel-in-progress: false
 jobs:
   native-intel:
