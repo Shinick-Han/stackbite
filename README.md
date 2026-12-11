@@ -29,7 +29,7 @@ You can also download a native archive from the
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
 (Linux, macOS). That route needs neither Node.js nor Python.
 
-Current release: **0.8.8**
+Current release: **0.9.0**
 
 | Platform | Runtime |
 | --- | --- |
@@ -37,9 +37,9 @@ Current release: **0.8.8**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.8.8 bundles are built from runtime source `db8ea5edb844`.
+All six 0.9.0 bundles are built from runtime source `cebe97ba9d5a`.
 Alpine/musl bundles are not supplied. The
-[0.8.8 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.8.8)
+[0.9.0 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.0)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
@@ -51,8 +51,10 @@ a shared objective and **Seats**. Each Seat runs a shell or an installed CLI.
 
 - Create Rooms and Seats from **Menu**. Enter in **New Seat** opens a shell.
 - Split terminals, click to focus, and drag dividers to resize.
-- Switch the sidebar between **Rooms** and **Files**. Files is a bounded,
-  read-only preview of the selected Room server's filesystem.
+- Switch the sidebar view between **Rooms**, **Files** and **Changes**. Files is
+  a bounded, read-only preview of the selected Room server's filesystem; Changes
+  is a read-only Git status and diff for the active Seat's folder.
+- Set **Worktree: On** in **New Seat** to start the Seat in its own Git worktree.
 - Close the window while native-owned work continues, then reconnect later.
 
 ## Remote execution hosts
@@ -88,6 +90,7 @@ Shared storage alone does not connect machines. Manage SSH connections in
 | `c` | New Seat |
 | `n` | Find Room or Seat |
 | `f` | Focus list |
+| `j` | Next attention Seat |
 | `%` / `"` | Split right / down |
 | `o` | Focus next pane |
 | `z` | Zoom or restore pane |
