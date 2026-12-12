@@ -1,68 +1,68 @@
 {
   "schema": 1,
-  "version": "0.9.5",
-  "commit": "da067510653c0f0439190250366ecb884d910e69",
+  "version": "0.9.6",
+  "commit": "124d1b6feb9d22a6ca377434afc03458dbe4af38",
   "repository": "Shinick-Han/stackbite",
   "platforms": {
     "win32-x64": {
-      "asset": "stackbite-0.9.5-windows-x64-da067510653c.zip",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.5/stackbite-0.9.5-windows-x64-da067510653c.zip",
-      "sha256": "92516423b8ac8066f6375976869f93119c6ec13a75a35ae8fbf8e32c8580914f",
-      "size": 20906069,
-      "root": "stackbite-0.9.5-windows-x64-da067510653c",
-      "manifestSha256": "3f753c9395b17427d678760c143165079329e656be419c78b6ff6ec4111baca3",
-      "metadataSha256": "54f5cd3df764e3f062daf2e80cc1ad3c45fac5d93b2b77951bda9bca94dab0d7",
-      "signature": "Uzdw8IKGtcFDYTWGtRhiUPj8DvFDFbdF5UgzfPCR7V0w7/xhH9HneSp7pqHAjFiPblwXcy8y070doadcpGpaDA=="
+      "asset": "stackbite-0.9.6-windows-x64-124d1b6feb9d.zip",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.6/stackbite-0.9.6-windows-x64-124d1b6feb9d.zip",
+      "sha256": "543caf95f15a3dcece934d27bc1f72ea57ff2e0d91d9ff72a635cde531fba5e7",
+      "size": 20968158,
+      "root": "stackbite-0.9.6-windows-x64-124d1b6feb9d",
+      "manifestSha256": "6f37eba5e04c9cd53babc5cfa1427bf495eb4e3d0a1d49fe25427545bfafd1e3",
+      "metadataSha256": "9a223f8c6d9ffa9d90bda3acdc57d43f00f51afe3f7cf8d038d98ecbc4e64b66",
+      "signature": "dRpnGrSrtRw1GrJFrbtFjhwP8ScKerGR9ktG5qqSeCnJc/jf0YC01L/xJpykP6nHoM3pIX91fDE+xwjNNlOZCw=="
     },
     "win32-arm64": {
-      "asset": "stackbite-0.9.5-windows-arm64-da067510653c.zip",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.5/stackbite-0.9.5-windows-arm64-da067510653c.zip",
-      "sha256": "2563a6e427e76ba4eb71f009aebf0812da3e5e1fe0f3a873fda1dcb53b8c9f9b",
-      "size": 19858226,
-      "root": "stackbite-0.9.5-windows-arm64-da067510653c",
-      "manifestSha256": "27f343a68fc4bfb547af7bbd5e358970f62e213e6bd3bfb9435e7bdb2ef21c00",
-      "metadataSha256": "926b71b866f36e2ad5d031773a805f4aae6efc36a831043af5a04922617e8ebc",
-      "signature": "qAHRBCR0zyc5N64UFZubqoDsCZPBOYYqokxBEGcYCwmFqNlj6Qccfze4xsbZ3C4410XobiM3Q5EdxZzk++RhCw=="
+      "asset": "stackbite-0.9.6-windows-arm64-124d1b6feb9d.zip",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.6/stackbite-0.9.6-windows-arm64-124d1b6feb9d.zip",
+      "sha256": "97a886c8c77b64df92af944341e0bcd537d9ffb94ca08bede6cfd020bea55c27",
+      "size": 19922854,
+      "root": "stackbite-0.9.6-windows-arm64-124d1b6feb9d",
+      "manifestSha256": "7bd59ae2a9d088567baf6f0723ea68b781845007e21e51698134853638d0d21d",
+      "metadataSha256": "b25d70ff257fec1a433bea885902e4a9a8dedb0e8afb1cc9cc0a281d06c49f4f",
+      "signature": "neU1/QiW1B0W/UPgG2usni2szGOQvslSkr4W8YWvhkGzZWVub9+xlSz0Q9S/wFnmM8Hm1AkThSFDtP3Fqf18AQ=="
     },
     "linux-x64": {
-      "asset": "stackbite-0.9.5-linux-x86_64-da067510653c.tar.gz",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.5/stackbite-0.9.5-linux-x86_64-da067510653c.tar.gz",
-      "sha256": "693ffa3858f41c2c8a7ae1ee47d15ef803cbc4410971fa7b7f1a90edfe587e72",
-      "size": 24265246,
-      "root": "stackbite-0.9.5-linux-x86_64-da067510653c",
-      "manifestSha256": "c068dd1c80cf325f0f2e29f4900d982fe2d0046f3cdff4f94e33dd98331a0d4b",
-      "metadataSha256": "b557bb5a628b126d52c85e7d33ec99b9d309f13ec4d480dba0e2e3fe9e52c7c7",
-      "signature": "1bDxPqbYIuvaIjm2DKS11a4C48CSVJGCOlYhUkFAgwljgoeVIJN7m10mSNDSGjIIe7d4/WiajP82RM0gjzFADw=="
+      "asset": "stackbite-0.9.6-linux-x86_64-124d1b6feb9d.tar.gz",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.6/stackbite-0.9.6-linux-x86_64-124d1b6feb9d.tar.gz",
+      "sha256": "2517f1a45185b6254d55b3218ddb8548ef9e69920e705829f3a869c3b4244ef4",
+      "size": 24317826,
+      "root": "stackbite-0.9.6-linux-x86_64-124d1b6feb9d",
+      "manifestSha256": "32c8b1a7a0e29a2d35c10ccb5dba49b1f34cb8b4b1c31e0668fbb7db04e2755d",
+      "metadataSha256": "0e37c462dd3284c35f798b8b4b6d4bd6c8dc1b005114a86fa71fc4a1f36ba1b4",
+      "signature": "s1xtVRxQSBoB4Oevxumh5SllFc79WMMu+wJJxx40f4I4U4nK1hpRaudSAmVj6H9I2w4mOClPOEFclyCCZuonCA=="
     },
     "linux-arm64": {
-      "asset": "stackbite-0.9.5-linux-arm64-da067510653c.tar.gz",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.5/stackbite-0.9.5-linux-arm64-da067510653c.tar.gz",
-      "sha256": "7a6bc31cf36f01ebb60a55ae4150f6fcf230a3f8985ff499bc9f47a0a7d69246",
-      "size": 23022180,
-      "root": "stackbite-0.9.5-linux-arm64-da067510653c",
-      "manifestSha256": "969a05ee8ca631f7fc420ba96bf6a25aa72200769830adaf19a471831cb55c6f",
-      "metadataSha256": "57e44b93202eb42faf638bdb54ff3f688e08e075dae3d89ee29e1ea1ba192b98",
-      "signature": "VOP3LafPdh52L+HnbOEXpUvV6Wpg0+K+fHZLbgvBOwwPhs+/Mxtvs8Tlxv0Zbu1whD8Y5fTw5IKAzaesMEJfDQ=="
+      "asset": "stackbite-0.9.6-linux-arm64-124d1b6feb9d.tar.gz",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.6/stackbite-0.9.6-linux-arm64-124d1b6feb9d.tar.gz",
+      "sha256": "5149ab1c758944fa402db0f87f7c065f255d8a42c34c7f0251a97d3e0d557e96",
+      "size": 23066707,
+      "root": "stackbite-0.9.6-linux-arm64-124d1b6feb9d",
+      "manifestSha256": "cdbf4ce34af4ae88e6d7cc2e083509fcdb232f086efa55b2882e89ebffff6361",
+      "metadataSha256": "634b0502e084c0fca57800678a9bf544b19106d596857d3b24bdb9be8c87db88",
+      "signature": "8msNeG4hzttotzqqfYYhLBYIt6P86Xd9I4jX+x2W3bCZPBu8JNlfT/n6p1YTeNMDQDj1m8Jcc7hcI7rhxB/4DQ=="
     },
     "darwin-arm64": {
-      "asset": "stackbite-0.9.5-macos-arm64-da067510653c.tar.gz",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.5/stackbite-0.9.5-macos-arm64-da067510653c.tar.gz",
-      "sha256": "4f5b5fb6ff970b3342303b249415d12fe8fb7d62ae59c89ae3cecf67cfa4a6a0",
-      "size": 20904628,
-      "root": "stackbite-0.9.5-macos-arm64-da067510653c",
-      "manifestSha256": "49542c5eb9c38b6cb591ed73b1746e2d4e52a3019892937f642bca1071ccfd99",
-      "metadataSha256": "90aaeab5f5bb7cc4535e452ac8dd97c3c0da5c23b2a6953abd64cbb6062bb87c",
-      "signature": "MBEjcm0R6C6G5EqA/CzZH4vNeGSsnBGJ0GhILpFfzayDGe/PgcxXVY+mZOy2f2C1EfVwem2XyCPBS6Lbn8a4BA=="
+      "asset": "stackbite-0.9.6-macos-arm64-124d1b6feb9d.tar.gz",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.6/stackbite-0.9.6-macos-arm64-124d1b6feb9d.tar.gz",
+      "sha256": "b9396440cfcf4cf475f5a212fd50b53d859de09a2d854053e6d50f8ff0a5d701",
+      "size": 20967753,
+      "root": "stackbite-0.9.6-macos-arm64-124d1b6feb9d",
+      "manifestSha256": "5d54fc1b73930fd74d0ee0b3e5ffa366f2b0d91b2d7937bdf1372ec69a934760",
+      "metadataSha256": "1989341d88a89ec4382d0c06f437230e613b7920e82a50d1f9dc11bdba9e6540",
+      "signature": "byfu8Rp8iMkE2FLaXkCpNQqTSWSYaICQ2i7RyvIBfd94qLP0z80Em18OGPpl4KYie0xFlEvQMsK/+xlVMy6pBA=="
     },
     "darwin-x64": {
-      "asset": "stackbite-0.9.5-macos-x86_64-da067510653c.tar.gz",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.5/stackbite-0.9.5-macos-x86_64-da067510653c.tar.gz",
-      "sha256": "f13500a528a8436f76870e871db2fea497fe32c0c6e3f6f9ed585514b914c58c",
-      "size": 21704819,
-      "root": "stackbite-0.9.5-macos-x86_64-da067510653c",
-      "manifestSha256": "a9f3af892d7323e56074dd70347c65d6e8fa3ac4983107d57016301545fccc5d",
-      "metadataSha256": "150b5bc4bb9b32a1d7c3d3471a047c092840147efad40d907f4529d8ea920247",
-      "signature": "UR8OQbUJmqjYPWeJsy2f6g4YFlMiQYu7ZAvICynCbOgQOEw3t8wFV9Cj/d0G5s9ygHdvkA1y2VzKgNBaFhETBg=="
+      "asset": "stackbite-0.9.6-macos-x86_64-124d1b6feb9d.tar.gz",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.6/stackbite-0.9.6-macos-x86_64-124d1b6feb9d.tar.gz",
+      "sha256": "e6aecf81a0856451d185b2f31f2815c98f656915b11dfb64b9e53abfa9479fa3",
+      "size": 21765078,
+      "root": "stackbite-0.9.6-macos-x86_64-124d1b6feb9d",
+      "manifestSha256": "a6c214e2edd02bcaeafd11e2010209545c2806a97c4068a44d7df5b5a16b8ee0",
+      "metadataSha256": "ad6a4ee49468df61522a524dacf862e669cea2f1bd351dd2c13331e1fc8f84b9",
+      "signature": "o6m0iOEP/Vb7mTZMXDKUGGGS8OSS4q3brR4E7N4w337A1WjHFvZZdhXeagM1BjO/0mIDb4V/Eh+UIEuz7Cm7AQ=="
     }
   }
 }
