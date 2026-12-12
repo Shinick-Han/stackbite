@@ -7,7 +7,7 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const { randomUUID } = require('node:crypto');
-const { main } = require('../lib/bootstrap');
+const { main } = require('./fixtures').bootstrap;
 const { fixture, publishFixture, owned: makeOwned } = require('./fixtures');
 
 const owned = t => makeOwned(t, 'a4n-');

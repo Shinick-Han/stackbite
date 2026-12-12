@@ -33,13 +33,12 @@ async function captureBaseline(environment, platform, cachedHome, packageRoot) {
     }
     break;
   }
-  const old = path.join(path.dirname(root), platform === 'win32' ? 'Helm' : 'helm');
-  const paths = [root, old].flatMap(base => ['default-install.json', 'install.json'].map(name => path.join(base, name)));
+  const paths = ['default-install.json', 'install.json'].map(name => path.join(root, name));
   const home = platform === 'win32' ? environment.USERPROFILE || os.homedir() : environment.HOME || os.homedir();
   paths.push(...(platform === 'win32' ? ['stackbite.cmd', 'stackbite-portable.cmd', 'stackbite.exe'] : ['stackbite'])
     .map(name => path.join(home, '.local', 'bin', name)));
   const homes = new Set([cachedHome]);
-  for (const file of paths.slice(0, 4)) {
+  for (const file of paths.slice(0, 2)) {
     if (!await exists(file)) continue;
     const value = JSON.parse((await readSmall(file, 16384)).toString('utf8').replace(/^\uFEFF/, ''));
     if (typeof value.home === 'string' && path.isAbsolute(value.home)) homes.add(value.home);

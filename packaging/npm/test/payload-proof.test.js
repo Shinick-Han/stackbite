@@ -15,7 +15,7 @@ const hashed = [];
 const originalHash = common.hashFile, originalHashSync = common.hashFileSync;
 common.hashFile = (file, ...rest) => { hashed.push(path.resolve(file)); return originalHash(file, ...rest); };
 common.hashFileSync = (file, ...rest) => { hashed.push(path.resolve(file)); return originalHashSync(file, ...rest); };
-const { main } = require('../lib/bootstrap');
+const { main } = require('./fixtures').bootstrap;
 const { fixture, publishFixture } = require('./fixtures');
 
 const platform = process.platform;

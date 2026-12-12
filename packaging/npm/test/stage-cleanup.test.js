@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const { releaseSpec, ensureBinary: prepareBinary } = require('../lib/bootstrap');
+const { releaseSpec, ensureBinary: prepareBinary } = require('./fixtures').bootstrap;
 const { createStage, removeStage, stageOwned, settleCleanup, debtReporter } = require('../lib/stage-cleanup');
 const { fixture, publishFixture } = require('./fixtures');
 

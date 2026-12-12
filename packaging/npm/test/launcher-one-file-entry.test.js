@@ -8,7 +8,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { fixture, digest } = require('./fixtures');
-const { validatePayload, releaseSpec } = require('../lib/bootstrap');
+const { validatePayload, releaseSpec } = require('./fixtures').bootstrap;
 
 const TARGET = { win32: 'x86_64-pc-windows-msvc', linux: 'x86_64-unknown-linux-gnu', darwin: 'aarch64-apple-darwin' };
 

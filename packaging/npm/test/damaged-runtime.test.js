@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { EventEmitter } = require('node:events');
-const { main } = require('../lib/bootstrap');
+const { main } = require('./fixtures').bootstrap;
 const { fixture, publishFixture, zipExtract, snapshot } = require('./fixtures');
 
 const arch = platform => platform === 'darwin' ? 'arm64' : 'x64';

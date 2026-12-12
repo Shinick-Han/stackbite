@@ -8,7 +8,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { fixture, publishFixture } = require('./fixtures');
-const { releaseSpec, ensureBinary, validatePayload, main } = require('../lib/bootstrap');
+const { releaseSpec, ensureBinary, validatePayload, main } = require('./fixtures').bootstrap;
 
 const CORE = { 'stackbite-agent': Buffer.from('mandatory provider helper'), 'stackbite-tui': Buffer.from('mandatory TUI') };
 const PHONE = { 'phone/stackbite-phone-host': Buffer.from('phone host'),

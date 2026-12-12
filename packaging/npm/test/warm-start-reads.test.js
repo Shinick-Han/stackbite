@@ -16,7 +16,7 @@ const originalRead = common.readSmall, originalHash = common.hashFile, originalH
 common.readSmall = (file, ...rest) => { reads.push(path.resolve(file)); return originalRead(file, ...rest); };
 common.hashFile = (file, ...rest) => { hashed.push(path.resolve(file)); return originalHash(file, ...rest); };
 common.hashFileSync = (file, ...rest) => { hashed.push(path.resolve(file)); return originalHashSync(file, ...rest); };
-const { main } = require('../lib/bootstrap');
+const { main } = require('./fixtures').bootstrap;
 const { fixture, publishFixture, area: makeArea, installImage, writeLocator: makeLocator } = require('./fixtures');
 
 const platform = process.platform;

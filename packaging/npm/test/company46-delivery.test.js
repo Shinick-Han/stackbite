@@ -8,8 +8,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { EventEmitter } = require('node:events');
-const { main } = require('../lib/bootstrap');
-const { fixture, tar, zip, digest, zipExtract, snapshot } = require('./fixtures');
+const { main } = require('./fixtures').bootstrap;
+const { fixture, tar, zip, digest, zipExtract, snapshot, signPinned } = require('./fixtures');
 
 const INCARNATION = 'b'.repeat(32);
 const arch = platform => platform === 'darwin' ? 'arm64' : 'x64';
@@ -110,7 +110,7 @@ function rebuilt(platform, sample, mutate) {
   mutate(records);
   const bytes = platform === 'win32' ? zip(records) : require('node:zlib').gzipSync(tar(records));
   const key = `${platform}-${arch(platform)}`;
-  const manifest = { ...sample.manifest, platforms: { [key]: { ...sample.pinned, sha256: digest(bytes), size: bytes.length } } };
+  const manifest = signPinned({ ...sample.manifest, platforms: { [key]: { ...sample.pinned, sha256: digest(bytes), size: bytes.length } } });
   return { ...sample, bytes, manifest };
 }
 
@@ -142,7 +142,7 @@ for (const platform of ['win32', 'linux']) {
 
 test('a corrupt cached runtime of this release stays an error and is never replaced by a download', async t => {
   const platform = 'linux', base = await company(t, platform), sample = fixture(platform);
-  const spec = require('../lib/bootstrap').releaseSpec(sample.manifest, platform, 'x64', { glibcVersionRuntime: '2.28' });
+  const spec = require('./fixtures').bootstrap.releaseSpec(sample.manifest, platform, 'x64', { glibcVersionRuntime: '2.28' });
   const key = createHash('sha256').update(JSON.stringify([spec.version, spec.commit, spec.key, spec.sha256])).digest('hex');
   const target = path.join(base.cache, `v1-${key}`);
   await fs.mkdir(target);
@@ -252,7 +252,7 @@ test('the ZIP stand-in extracts exactly the pinned members, as native tar does w
   const area = await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-company46-'));
   t.after(() => fs.rm(area, { recursive: true, force: true }));
   const sample = fixture('win32'), archive = path.join(area, sample.pinned.asset);
-  const spec = require('../lib/bootstrap').releaseSpec(sample.manifest, 'win32', 'x64');
+  const spec = require('./fixtures').bootstrap.releaseSpec(sample.manifest, 'win32', 'x64');
   await fs.writeFile(archive, sample.bytes);
   const trees = {};
   for (const host of new Set(['linux', process.platform])) {

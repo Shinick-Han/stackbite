@@ -10,7 +10,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { EventEmitter } = require('node:events');
-const { main } = require('../lib/bootstrap');
+const { main } = require('./fixtures').bootstrap;
 const { resumeWithoutRuntime, followLayoutLink } = require('../lib/uninstall-registration');
 const { fixture } = require('./fixtures');
 

@@ -19,7 +19,7 @@ nodeFs.closeSync = descriptor => { descriptors.delete(descriptor); return closeS
 nodeFs.fstatSync = (...args) => { const info = fstatSync(...args); if (afterMeasure) afterMeasure(); return info; };
 nodeFs.readSync = (...args) => { reads++; return readSync(...args); };
 const { hashFile, hashFileSync } = require('../lib/common');
-const { releaseSpec, validatePayload } = require('../lib/bootstrap');
+const { releaseSpec, validatePayload } = require('./fixtures').bootstrap;
 const { fixture } = require('./fixtures');
 
 const BUFFER = 1024 * 1024; // hashFileSync's read buffer

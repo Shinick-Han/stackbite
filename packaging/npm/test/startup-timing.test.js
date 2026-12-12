@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
-const { main } = require('../lib/bootstrap');
+const { main } = require('./fixtures').bootstrap;
 const timing = require('../lib/startup-timing');
 const { fixture, publishFixture } = require('./fixtures');
 

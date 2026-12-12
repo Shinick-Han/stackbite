@@ -16,7 +16,7 @@ const common = require('../lib/common');
 const hashed = [];
 const originalHash = common.hashFile;
 common.hashFile = (file, ...rest) => { hashed.push(file); return originalHash(file, ...rest); };
-const { main, releaseSpec, ensureBinary } = require('../lib/bootstrap');
+const { main, releaseSpec, ensureBinary } = require('./fixtures').bootstrap;
 const { download } = require('../lib/download');
 const { fixture, publishFixture, area: makeArea, installImage, writeLocator: makeLocator } = require('./fixtures');
 
@@ -339,23 +339,16 @@ const installer = { [platform === 'win32' ? 'install.ps1' : 'install.sh']: Buffe
 // A per-run STACKBITE_STATE_DIR other than the locator's state classifies the
 // former cache the same way: it is never run in place and, with no durable
 // target, is copied once. Only a launch under the locator's own state moves the
-// default selection; the override never changes the default locator. The
-// engine consumes a legacy HELM_STATE_DIR only when STACKBITE_STATE_DIR is
-// absent, so the alias overrides the same way and a present canonical wins.
-const overrides = {
-  canonical: (environment, run) => ({ ...environment, STACKBITE_STATE_DIR: run }),
-  alias: ({ STACKBITE_STATE_DIR, ...environment }, run) => ({ ...environment, HELM_STATE_DIR: run }),
-  both: (environment, run) => ({ ...environment, STACKBITE_STATE_DIR: run, HELM_STATE_DIR: environment.STACKBITE_STATE_DIR }),
-};
-for (const [variant, select] of Object.entries(overrides)) for (const published of [false, true]) {
-  test(`a per-run ${variant} state override never runs a former-host cache in place (target ${published ? 'present' : 'missing'})`, async t => {
+// default selection; the override never changes the default locator.
+for (const published of [false, true]) {
+  test(`a per-run canonical state override never runs a former-host cache in place (target ${published ? 'present' : 'missing'})`, async t => {
     const c = await area(t, { STACKBITE_STATE_DIR: 'state' }), value = fixture(platform, {}, installer), counter = counters();
     const durable = path.join(c.app, targetName(value, platform)), image = path.join(durable, executableName);
     const former = await installImage(value, path.join(c.directory, FORMER));
     const file = await writeLocator(c.root, former, c.environment.STACKBITE_STATE_DIR, { unknown_field: { kept: true } });
     const saved = JSON.parse(await fs.readFile(file, 'utf8'));
     if (published) await installImage(value, durable);
-    const run = path.join(c.directory, 'run-state'), override = select(c.environment, run);
+    const run = path.join(c.directory, 'run-state'), override = { ...c.environment, STACKBITE_STATE_DIR: run };
     const before = await snapshot(former), locatorBytes = await fs.readFile(file);
     const overridden = options(c, value, counter, { environment: override,
       spawnImpl: engine(counter, async (_, [, target, , payload]) => publishFixture(payload, target, null, { existing: false })) });
@@ -363,8 +356,7 @@ for (const [variant, select] of Object.entries(overrides)) for (const published 
     assert.equal(counter.downloads, 0);
     assert.deepEqual(counter.maintenance.map(item => item.argv), published ? [] : [['--record-install', durable, '-', former, 'cache']]);
     assert.deepEqual(await fs.readFile(file), locatorBytes);
-    assert.ok(counter.launches.every(launch => launch.config.env.STACKBITE_STATE_DIR === override.STACKBITE_STATE_DIR
-      && launch.config.env.HELM_STATE_DIR === override.HELM_STATE_DIR));
+    assert.ok(counter.launches.every(launch => launch.config.env.STACKBITE_STATE_DIR === override.STACKBITE_STATE_DIR));
     assert.deepEqual(await snapshot(former), before);
     assert.deepEqual(await fs.readdir(c.app), [path.basename(durable)]);
     assert.deepEqual(counter.launches.map(launch => [launch.executable, launch.config.env.STACKBITE_HOME]), Array(3).fill([image, durable]));
@@ -388,17 +380,16 @@ for (const [variant, select] of Object.entries(overrides)) for (const published 
   });
 }
 
-// An empty STACKBITE_STATE_DIR still wins over the alias: the engine selects
-// the locator's own state, so the default selection moves once.
-test('an empty canonical state beside a legacy alias moves the default selection once', async t => {
+// With an empty STACKBITE_STATE_DIR the engine selects the locator's own
+// state, so the default selection moves once.
+test('an empty canonical state moves the default selection once', async t => {
   const c = await area(t, { STACKBITE_STATE_DIR: 'state' }), value = fixture(platform, {}, installer), counter = counters();
   const durable = path.join(c.app, targetName(value, platform)), image = path.join(durable, executableName);
   const former = await installImage(value, path.join(c.directory, FORMER));
   const file = await writeLocator(c.root, former, c.environment.STACKBITE_STATE_DIR, { unknown_field: { kept: true } });
   const saved = JSON.parse(await fs.readFile(file, 'utf8'));
   await installImage(value, durable);
-  const run = path.join(c.directory, 'run-state');
-  const settings = options(c, value, counter, { environment: { ...c.environment, STACKBITE_STATE_DIR: '', HELM_STATE_DIR: run },
+  const settings = options(c, value, counter, { environment: { ...c.environment, STACKBITE_STATE_DIR: '' },
     spawnImpl: engine(counter, async (_, [, target]) => fs.writeFile(file, JSON.stringify({ ...saved, home: target }))) });
   for (let entry = 0; entry < 3; entry++) await main(['--status'], settings);
   assert.equal(counter.downloads, 0);

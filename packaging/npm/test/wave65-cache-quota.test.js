@@ -6,7 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { createHash } = require('node:crypto');
-const { main, releaseSpec } = require('../lib/bootstrap');
+const { main, releaseSpec } = require('./fixtures').bootstrap;
 const { fixture, publishFixture, owned: makeOwned } = require('./fixtures');
 
 const owned = t => makeOwned(t, 'sb65-');

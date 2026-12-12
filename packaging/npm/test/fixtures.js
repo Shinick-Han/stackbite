@@ -1,9 +1,26 @@
 'use strict';
-const { createHash } = require('node:crypto');
+const { createHash, generateKeyPairSync, sign } = require('node:crypto');
 const { gzipSync, deflateRawSync } = require('node:zlib');
 const COMMIT = 'a'.repeat(40);
 const VERSION = require('../../../package.json').version;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const HOSTS = { 'win32-x64': 'windows-x64', 'win32-arm64': 'windows-arm64', 'linux-x64': 'linux-x86_64', 'linux-arm64': 'linux-arm64', 'darwin-x64': 'macos-x86_64', 'darwin-arm64': 'macos-arm64' };
+// Fixture releases are signed by a key made for this process; `bootstrap` below is the launcher anchored to it.
+const testKey = generateKeyPairSync('ed25519');
+const updatePublicKey = testKey.publicKey.export({ format: 'der', type: 'spki' }).subarray(12).toString('hex');
+// Signs every pinned platform of a fixture manifest again, after a test changed what the signature covers.
+function signPinned(manifest) {
+  for (const [key, pinned] of Object.entries(manifest.platforms)) {
+    pinned.signature = sign(null, Buffer.from('Stackbite portable update v1\n' + JSON.stringify({ commit: manifest.commit, platform: HOSTS[key],
+      schema: 'stackbite-update-v1', sha256: pinned.sha256, version: manifest.version })), testKey.privateKey).toString('base64');
+  }
+  return manifest;
+}
+const launcher = require('../lib/bootstrap');
+const bootstrap = { ...launcher,
+  releaseSpec: (manifest, platform, arch, runtime = {}) => launcher.releaseSpec(manifest, platform, arch, { updatePublicKey, ...runtime }),
+  // Without a fixture manifest the shipped release.json is read, and that one answers to the shipped anchor.
+  main: (argv, options = {}) => launcher.main(argv, options.manifest ? { updatePublicKey, ...options } : options) };
 function tar(records) {
   const blocks = [];
   for (const record of records) {
@@ -56,7 +73,7 @@ function zip(records) {
   return Buffer.concat([...local, directory, end]);
 }
 function fixture(platform = 'linux', changes = {}, extraFiles = {}, arch = platform === 'darwin' ? 'arm64' : 'x64') {
-  const host = { 'win32-x64': 'windows-x64', 'win32-arm64': 'windows-arm64', 'linux-x64': 'linux-x86_64', 'linux-arm64': 'linux-arm64', 'darwin-x64': 'macos-x86_64', 'darwin-arm64': 'macos-arm64' }[`${platform}-${arch}`];
+  const host = HOSTS[`${platform}-${arch}`];
   const root = `stackbite-${VERSION}-${host}-${COMMIT.slice(0, 12)}`;
   const asset = root + (platform === 'win32' ? '.zip' : '.tar.gz');
   const metadata = Buffer.from(JSON.stringify({ version: VERSION, commit: COMMIT, product: 'Stackbite', command: 'stackbite', platform: host, ...changes }));
@@ -72,7 +89,7 @@ function fixture(platform = 'linux', changes = {}, extraFiles = {}, arch = platf
   const bytes = platform === 'win32' ? zip(records) : gzipSync(tar(records));
   const pinned = { asset, url: `https://github.com/Shinick-Han/stackbite/releases/download/v${VERSION}/${asset}`, root,
     sha256: digest(bytes), size: bytes.length, manifestSha256: digest(manifestBytes), metadataSha256: digest(metadata) };
-  const manifest = { schema: 1, version: VERSION, commit: COMMIT, repository: 'Shinick-Han/stackbite', platforms: { [`${platform}-${arch}`]: pinned } };
+  const manifest = signPinned({ schema: 1, version: VERSION, commit: COMMIT, repository: 'Shinick-Han/stackbite', platforms: { [`${platform}-${arch}`]: pinned } });
   return { bytes, pinned, manifest, root, files, image };
 }
 async function safeDirectory(directory) {
@@ -195,4 +212,4 @@ async function owned(t, prefix) {
   const value = fixture(process.platform, {}, { [process.platform === 'win32' ? 'install.ps1' : 'install.sh']: Buffer.from('# inert installer') }, process.arch);
   return { area, environment, root, cache, app: path.join(root, 'app'), value };
 }
-module.exports = { COMMIT, digest, tar, zip, fixture, publishFixture, zipTarStandIn, zipExtract, snapshot, area, installImage, writeLocator, owned };
+module.exports = { bootstrap, signPinned, updatePublicKey, COMMIT, digest, tar, zip, fixture, publishFixture, zipTarStandIn, zipExtract, snapshot, area, installImage, writeLocator, owned };

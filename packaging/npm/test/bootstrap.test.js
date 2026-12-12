@@ -7,7 +7,7 @@ const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
 const { gzipSync } = require('node:zlib');
-const { releaseSpec, ensureBinary: prepareBinary, validatePayload, launchNative, main: launch } = require('../lib/bootstrap');
+const { releaseSpec, ensureBinary: prepareBinary, validatePayload, launchNative, main: launch } = require('./fixtures').bootstrap;
 const { extractArchive, validateEntries, tarEntries } = require('../lib/archive');
 const { cacheDirectory } = require('../lib/cache');
 const VERSION = require('../../../package.json').version;
@@ -30,18 +30,51 @@ test('package contract has no install hook/runtime dependencies and ships only t
   assert.deepEqual(pkg.files, ['packaging/npm/bin/', 'packaging/npm/lib/', 'packaging/npm/release.json']);
 });
 test('shipped pin identity is valid; unsupported architectures and alternate URLs fail before download', () => {
-  const manifest = require('../release.json');
-  for (const platform of ['win32', 'linux']) assert.equal(releaseSpec(manifest, platform, 'x64').version, VERSION);
+  // The shipped pin answers to the shipped anchor: the launcher itself, not the fixture-keyed wrapper.
+  const manifest = require('../release.json'), shipped = require('../lib/bootstrap').releaseSpec;
+  for (const platform of ['win32', 'linux']) assert.equal(shipped(manifest, platform, 'x64').version, VERSION);
   for (const [platform, arch] of [['darwin', 'ia32'], ['linux', 'ia32'], ['win32', 'ia32']]) {
-    assert.throws(() => releaseSpec(manifest, platform, arch), /supported platforms/);
+    assert.throws(() => shipped(manifest, platform, arch), /supported platforms/);
   }
   for (const [platform, arch] of [['win32', 'arm64'], ['linux', 'arm64'], ['darwin', 'x64']]) {
-    if (manifest.platforms[`${platform}-${arch}`]) assert.equal(releaseSpec(manifest, platform, arch).version, VERSION);
-    else assert.throws(() => releaseSpec(manifest, platform, arch), /pinned release asset/);
+    if (manifest.platforms[`${platform}-${arch}`]) assert.equal(shipped(manifest, platform, arch).version, VERSION);
+    else assert.throws(() => shipped(manifest, platform, arch), /pinned release asset/);
   }
   const value = fixture();
   value.manifest.platforms['linux-x64'].url += '?alternate=true';
   assert.throws(() => releaseSpec(value.manifest, 'linux', 'x64'), /pinned release asset/);
+});
+test('every shipped platform pin carries a release signature of the shipped anchor; any change to what it covers is refused', () => {
+  const shipped = require('../lib/bootstrap').releaseSpec, glibc = { glibcVersionRuntime: '2.28' };
+  const pristine = () => structuredClone(require('../release.json'));
+  const keys = ['win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64'];
+  assert.deepEqual(Object.keys(pristine().platforms), keys);
+  for (const key of keys) assert.equal(shipped(pristine(), ...key.split('-'), glibc).signature, pristine().platforms[key].signature);
+  const flip = text => text.slice(0, -1) + (text.endsWith('0') ? '1' : '0');
+  const changes = {
+    'archive digest': m => { m.platforms['linux-x64'].sha256 = flip(m.platforms['linux-x64'].sha256); },
+    'commit beyond the asset name': m => { m.commit = flip(m.commit); },
+    'another platform': m => { m.platforms['linux-x64'].signature = m.platforms['linux-arm64'].signature; },
+    'one signature bit': m => { const s = m.platforms['linux-x64'].signature; m.platforms['linux-x64'].signature = (s[0] === 'A' ? 'B' : 'A') + s.slice(1); },
+    'non-canonical base64 trailing bits': m => { const s = m.platforms['linux-x64'].signature;
+      m.platforms['linux-x64'].signature = s.slice(0, 85) + String.fromCharCode(s.charCodeAt(85) + 1) + '=='; },
+    'unpadded base64': m => { m.platforms['linux-x64'].signature = m.platforms['linux-x64'].signature.slice(0, 86); },
+    'missing signature': m => { delete m.platforms['linux-x64'].signature; },
+    'non-string signature': m => { m.platforms['linux-x64'].signature = 7; }
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const manifest = pristine(); change(manifest);
+    assert.throws(() => shipped(manifest, 'linux', 'x64', glibc), /Release signature could not be verified; reinstall/, name);
+  }
+  // The same pin under any other anchor, and a signature for another version, are refused too.
+  const { updatePublicKey, signPinned } = require('./fixtures');
+  for (const anchor of [updatePublicKey, 'A'.repeat(64), '', undefined]) {
+    assert.throws(() => shipped(pristine(), 'linux', 'x64', { ...glibc, updatePublicKey: anchor }), /Release signature/);
+  }
+  const other = fixture();
+  signPinned({ ...other.manifest, version: '0.0.1' });
+  assert.throws(() => releaseSpec(other.manifest, 'linux', 'x64', glibc), /Release signature/);
+  assert.equal(releaseSpec(signPinned(other.manifest), 'linux', 'x64', glibc).version, VERSION);
 });
 test('Alpine/musl Linux fails explicitly before cache creation or download', async t => {
   const area = await owned(t), value = fixture(), cache = path.join(area, 'cache');

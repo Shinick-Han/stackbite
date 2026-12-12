@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const { main } = require('../lib/bootstrap');
+const { main } = require('./fixtures').bootstrap;
 const { ownCommandLink } = require('../lib/uninstall-registration');
 const { fixture, publishFixture } = require('./fixtures');
 

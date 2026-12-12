@@ -6,7 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { fixture, digest } = require('./fixtures');
-const { validatePayload, releaseSpec, main } = require('../lib/bootstrap');
+const { validatePayload, releaseSpec, main } = require('./fixtures').bootstrap;
 
 async function payload(t, platform, mode, arch = platform === 'darwin' ? 'arm64' : 'x64') {
   const entry = 'stackbite-launcher' + (platform === 'win32' ? '.exe' : '');

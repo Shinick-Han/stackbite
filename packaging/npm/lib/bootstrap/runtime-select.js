@@ -62,11 +62,9 @@ async function formerCache(home, spec) {
   return portableMatches(await portableMetadata(home), spec) ? home : null;
 }
 // A former cache selection this run may migrate: the engine moves a selection
-// only under its own state, so a per-run STACKBITE_STATE_DIR never does. The
-// engine reads a legacy HELM_STATE_DIR only when STACKBITE_STATE_DIR is absent
-// (even empty, the canonical name wins). It decides again under its locks.
+// only under its own state, so a per-run STACKBITE_STATE_DIR never does.
 async function formerSelection(saved, environment, spec) {
-  const state = Object.hasOwn(environment, 'STACKBITE_STATE_DIR') ? environment.STACKBITE_STATE_DIR : environment.HELM_STATE_DIR;
+  const state = environment.STACKBITE_STATE_DIR;
   if (state && !await sameLocation(path.resolve(state), saved?.state, spec.platform)) return null;
   return formerCache(saved?.home, spec);
 }

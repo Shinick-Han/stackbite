@@ -453,16 +453,13 @@ function nativeLocations(environment, platform, prefix, options) {
   const { home, data } = productData(environment, platform);
   const canonical = path.join(data, platform === 'win32' ? 'Stackbite' : 'stackbite');
   const root = options.installRoot || canonical;
-  const old = path.join(data, platform === 'win32' ? 'Helm' : 'helm');
-  const legacyNames = ['app', 'cache', 'state', 'default-install.json', 'install.json'];
   // Keep this recovery module standalone after npm removes the other modules.
   // This is cache.js's npm namespace, not Python's locator/control fallback.
   const npmData = environment.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
-  const roots = [root, ...legacyNames.map(name => path.join(old, name)),
-    ...(platform === 'win32' ? [path.join(npmData, 'Stackbite'), ...legacyNames.map(name => path.join(npmData, 'Helm', name))] : []),
-    ...(platform === 'win32' ? [] : ['stackbite', 'helm'].flatMap(name => [
-      path.join(environment.XDG_STATE_HOME || path.join(home, '.local', 'state'), name),
-      path.join(environment.XDG_CACHE_HOME || path.join(home, '.cache'), name)])),
+  const roots = [root,
+    ...(platform === 'win32' ? [path.join(npmData, 'Stackbite')] : [
+      path.join(environment.XDG_STATE_HOME || path.join(home, '.local', 'state'), 'stackbite'),
+      path.join(environment.XDG_CACHE_HOME || path.join(home, '.cache'), 'stackbite')]),
     ...[options.cache, environment.STACKBITE_HOME, environment.STACKBITE_STATE_DIR].filter(Boolean)];
   const commands = platform === 'win32' ? ['stackbite.cmd', 'stackbite-portable.cmd', 'stackbite.exe', 'stackbite.exe.next'] : ['stackbite'];
   for (const name of commands) {

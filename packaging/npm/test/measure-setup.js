@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { EventEmitter } = require('node:events');
-const { main } = require('../lib/bootstrap');
+const { main } = require('./fixtures').bootstrap;
 const { fixture, publishFixture } = require('./fixtures');
 
 async function measure() {

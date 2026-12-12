@@ -6,7 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { fixture, publishFixture } = require('./fixtures');
-const { releaseSpec, ensureBinary, validatePayload, main } = require('../lib/bootstrap');
+const { releaseSpec, ensureBinary, validatePayload, main } = require('./fixtures').bootstrap;
 
 async function install(t, platform) {
   const cache = await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-s36-phone-'));

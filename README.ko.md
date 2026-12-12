@@ -25,7 +25,7 @@ Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 압축 파일을 받아 **전체를 해제**한 뒤 `stackbite.exe`(Windows) 또는 `./stackbite`
 (Linux·macOS)로 실행할 수도 있습니다. 이 경로는 Node.js와 Python이 모두 필요 없습니다.
 
-현재 버전: **0.9.0**
+현재 버전: **0.9.5**
 
 | Platform | Runtime |
 | --- | --- |
@@ -33,9 +33,9 @@ Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 | Linux | x86_64·ARM64, GLIBC 2.28 이상 |
 | macOS | Apple Silicon·Intel, macOS 13 이상 |
 
-0.9.0의 여섯 배포본은 모두 runtime source `cebe97ba9d5a`로 빌드합니다.
+0.9.5의 여섯 배포본은 모두 runtime source `da067510653c`로 빌드합니다.
 Alpine/musl 배포본은 제공하지 않습니다. 배포 파일, 실제 검사 범위와 아직 검증하지 않은 항목은
-[0.9.0 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.0)에 있습니다.
+[0.9.5 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.5)에 있습니다.
 오프라인 검사, 복구, Mac 아키텍처 선택, 제거는
 [npm 안내](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)(영문)를 봅니다.
 
@@ -46,8 +46,9 @@ Alpine/musl 배포본은 제공하지 않습니다. 배포 파일, 실제 검사
 
 - **Menu**에서 Room과 Seat를 만듭니다. **New Seat**에서 Enter를 누르면 셸이 열립니다.
 - 터미널을 분할하고, 클릭으로 포커스를 옮기고, 경계선을 드래그해 크기를 바꿉니다.
-- sidebar를 **Rooms**와 **Files**로 전환합니다. Files는 선택한 Room 서버 파일을
-  제한된 범위에서 읽기 전용으로 미리 봅니다.
+- sidebar를 **Rooms**와 **Files**로 전환합니다. Files는 선택한 Room 폴더
+  안의 파일만 읽기 전용으로 미리 보며, Room 안에서 밖을 가리키는 링크는 열리지
+  않습니다. **New Room**과 Room 설정의 폴더 선택기는 Room 서버의 디렉터리를 탐색합니다.
 - 창을 닫아도 native owner가 소유한 작업은 계속되며, 나중에 다시 연결합니다.
 
 ## 원격 실행 host

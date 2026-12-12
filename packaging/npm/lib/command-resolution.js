@@ -77,38 +77,34 @@ function managedLauncher(text, windows) {
     if (lines[1] === 'rem Stackbite managed launcher') lines.splice(1, 1);
     if (lines.length !== 7 || lines[0] !== '@echo off' || lines[1] !== 'setlocal'
         || lines[5] !== 'exit /b %errorlevel%' || lines[6] !== '') return null;
-    for (const prefix of ['STACKBITE', 'HELM']) {
-      const field = (line, name) => (line.startsWith('set "' + prefix + '_' + name + '=') && line.endsWith('"')
-        ? line.slice(('set "' + prefix + '_' + name + '=').length, -1) : null);
-      const home = field(lines[2], 'HOME'), state = field(lines[3], 'STATE_DIR');
-      const image = lines[4].startsWith('"') && lines[4].endsWith('" %*') ? lines[4].slice(1, -4) : null;
-      if (home === null || state === null || image === null) continue;
-      if ([home, state, image].some(value => !value || /["%\0\r\n]/.test(value))) return null;
-      const parts = value => value.replaceAll('/', '\\').split('\\');
-      if (parts(home).includes('..') || parts(image).includes('..')) return null;
-      const name = parts(image).at(-1).toLowerCase(), parent = parts(image).slice(0, -1).join('\\').toLowerCase();
-      if (!['stackbite.exe', 'helm.exe', 'stackbite-launcher.exe'].includes(name)
-          || parent !== parts(home).join('\\').toLowerCase()) return null;
-      return { home, image };
-    }
-    return null;
+    const prefix = 'STACKBITE';
+    const field = (line, name) => (line.startsWith('set "' + prefix + '_' + name + '=') && line.endsWith('"')
+      ? line.slice(('set "' + prefix + '_' + name + '=').length, -1) : null);
+    const home = field(lines[2], 'HOME'), state = field(lines[3], 'STATE_DIR');
+    const image = lines[4].startsWith('"') && lines[4].endsWith('" %*') ? lines[4].slice(1, -4) : null;
+    if (home === null || state === null || image === null) return null;
+    if ([home, state, image].some(value => !value || /["%\0\r\n]/.test(value))) return null;
+    const parts = value => value.replaceAll('/', '\\').split('\\');
+    if (parts(home).includes('..') || parts(image).includes('..')) return null;
+    const name = parts(image).at(-1).toLowerCase(), parent = parts(image).slice(0, -1).join('\\').toLowerCase();
+    if (!['stackbite.exe', 'stackbite-launcher.exe'].includes(name)
+        || parent !== parts(home).join('\\').toLowerCase()) return null;
+    return { home, image };
   }
   if (text.includes('\r')) return null;
   const lines = text.split('\n');
   if (lines.length !== 8 || lines[0] !== '#!/bin/sh'
-      || !['# Stackbite managed launcher', '# Helm managed launcher'].includes(lines[1])
+      || lines[1] !== '# Stackbite managed launcher'
       || lines[5] !== 'fi' || lines[7] !== '') return null;
-  for (const prefix of ['STACKBITE', 'HELM']) {
-    if (lines[2] !== 'if [ -z "$' + '{' + prefix + '_STATE_DIR:-}" ]; then' || lines[4] !== '  export ' + prefix + '_STATE_DIR') continue;
-    const assign = '  ' + prefix + '_STATE_DIR=';
-    const state = lines[3].startsWith(assign) ? shellLiteral(lines[3].slice(assign.length)) : null;
-    const image = lines[6].startsWith('exec ') && lines[6].endsWith(' "$@"') ? shellLiteral(lines[6].slice(5, -5)) : null;
-    if (state === null || image === null || !image.includes('/')) return null;
-    const name = image.slice(image.lastIndexOf('/') + 1);
-    if (!['stackbite', 'helm', 'stackbite-launcher'].includes(name)) return null;
-    return { home: image.slice(0, image.lastIndexOf('/')) || '/', image };
-  }
-  return null;
+  const prefix = 'STACKBITE';
+  if (lines[2] !== 'if [ -z "$' + '{' + prefix + '_STATE_DIR:-}" ]; then' || lines[4] !== '  export ' + prefix + '_STATE_DIR') return null;
+  const assign = '  ' + prefix + '_STATE_DIR=';
+  const state = lines[3].startsWith(assign) ? shellLiteral(lines[3].slice(assign.length)) : null;
+  const image = lines[6].startsWith('exec ') && lines[6].endsWith(' "$@"') ? shellLiteral(lines[6].slice(5, -5)) : null;
+  if (state === null || image === null || !image.includes('/')) return null;
+  const name = image.slice(image.lastIndexOf('/') + 1);
+  if (!['stackbite', 'stackbite-launcher'].includes(name)) return null;
+  return { home: image.slice(0, image.lastIndexOf('/')) || '/', image };
 }
 
 const printable = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/.test(value);
@@ -197,9 +193,7 @@ async function profileNeedsRepair(saved, target, spec, environment, root) {
   if (variable(environment, 'STACKBITE_NPM_KEEP_LAUNCHERS', windows)) return false;
   if (['version', 'commit', 'updated_at'].some(key => Object.hasOwn(saved, key))) return true;
   const app = path.join(root, 'app');
-  const oldApp = path.join(path.dirname(root), windows ? 'Helm' : 'helm', 'app');
-  const managedImage = async home => await sameDirectory(path.dirname(home), app, windows)
-    || await sameDirectory(path.dirname(home), oldApp, windows);
+  const managedImage = home => sameDirectory(path.dirname(home), app, windows);
   if (folded(saved.home, windows) !== folded(target, windows)
       && await managedImage(saved.home)
       && newer(spec.version, (await jsonFile(path.join(saved.home, 'portable.json')))?.version)) return true;

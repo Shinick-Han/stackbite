@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { main } = require('../lib/bootstrap');
+const { main } = require('./fixtures').bootstrap;
 const { fixture, publishFixture } = require('./fixtures');
 const { registration, removeRegistration } = require('../lib/uninstall-registration');
 const { explicitApply, descriptor, resumeWithoutRuntime, processesDone } = require('../lib/uninstall-registration');
@@ -341,7 +341,7 @@ test('Windows preparation fallback uses the publisher USERPROFILE when HOME diff
   assert.equal(await fs.readFile(path.join(environment.HOME, 'sentinel'), 'utf8'), 'foreign home');
 });
 
-for (const kind of ['npm-cache', 'locator-cache', 'legacy-locator-cache', 'legacy-npm-cache']) {
+for (const kind of ['npm-cache', 'locator-cache']) {
   test(`Windows fallback no-runtime proof preserves existing payload (${kind})`, async t => {
     const { root: area, packageRoot, environment } = await freshRegistration(t, 'win32');
     delete environment.LOCALAPPDATA;
@@ -349,9 +349,7 @@ for (const kind of ['npm-cache', 'locator-cache', 'legacy-locator-cache', 'legac
     const profile = environment.USERPROFILE;
     const locations = {
       'npm-cache': path.join(profile, 'AppData/Local/Stackbite/cache'),
-      'locator-cache': path.join(profile, 'Stackbite/cache'),
-      'legacy-locator-cache': path.join(profile, 'Helm/cache'),
-      'legacy-npm-cache': path.join(profile, 'AppData/Local/Helm/cache')
+      'locator-cache': path.join(profile, 'Stackbite/cache')
     };
     const payload = path.join(locations[kind], 'retained-runtime');
     await fs.mkdir(path.dirname(payload), { recursive: true });
@@ -439,13 +437,13 @@ for (const platform of ['win32', 'linux', 'darwin']) {
   });
 }
 
-test('registration-only proof refuses existing canonical, legacy, custom state and preview', async t => {
+test('registration-only proof refuses existing canonical, custom state and preview', async t => {
   const { registrationOnly } = require('../lib/uninstall-registration');
   const { root,packageRoot,environment } = await freshRegistration(t,'linux');
   const options={packageRoot,platform:'linux',nodeExecutable:process.execPath,npmCli:path.join(root,'inert-npm.js')};
   const launch=async()=>assert.fail('existing data must retain the ordinary npm command');
   const cases=[path.join(environment.XDG_DATA_HOME,'stackbite','default-install.json'),
-    path.join(environment.XDG_DATA_HOME,'helm','state','owned'),path.join(environment.STACKBITE_STATE_DIR,'custom-owned'),
+    path.join(environment.STACKBITE_STATE_DIR,'custom-owned'),
     path.join(environment.XDG_STATE_HOME,'stackbite','foreign-unknown')];
   for(const file of cases){await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,'retained');
     assert.equal(await registrationOnly(['uninstall'],environment,launch,options),null);await fs.unlink(file);}

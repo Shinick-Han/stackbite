@@ -29,7 +29,7 @@ You can also download a native archive from the
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
 (Linux, macOS). That route needs neither Node.js nor Python.
 
-Current release: **0.9.0**
+Current release: **0.9.5**
 
 | Platform | Runtime |
 | --- | --- |
@@ -37,9 +37,9 @@ Current release: **0.9.0**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.9.0 bundles are built from runtime source `cebe97ba9d5a`.
+All six 0.9.5 bundles are built from runtime source `da067510653c`.
 Alpine/musl bundles are not supplied. The
-[0.9.0 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.0)
+[0.9.5 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.5)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
@@ -52,8 +52,10 @@ a shared objective and **Seats**. Each Seat runs a shell or an installed CLI.
 - Create Rooms and Seats from **Menu**. Enter in **New Seat** opens a shell.
 - Split terminals, click to focus, and drag dividers to resize.
 - Switch the sidebar view between **Rooms**, **Files** and **Changes**. Files is
-  a bounded, read-only preview of the selected Room server's filesystem; Changes
-  is a read-only Git status and diff for the active Seat's folder.
+  a bounded, read-only preview that stays inside the selected Room's folder (a
+  link in the Room that points outside it does not open); Changes is a read-only
+  Git status and diff for the active Seat's folder. The folder picker in **New
+  Room** and Room settings browses directories on the Room server.
 - Set **Worktree: On** in **New Seat** to start the Seat in its own Git worktree.
 - Close the window while native-owned work continues, then reconnect later.
 

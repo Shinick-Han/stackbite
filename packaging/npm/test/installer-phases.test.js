@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { releaseSpec, validatePayload } = require('../lib/bootstrap');
+const { releaseSpec, validatePayload } = require('./fixtures').bootstrap;
 const { validateEntries, tarEntries } = require('../lib/archive');
 const { fixture, tar } = require('./fixtures');
 
