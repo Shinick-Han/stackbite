@@ -12,7 +12,7 @@ import hashlib, json, os, pathlib, shutil, subprocess, sys, tarfile, time, urlli
 HERE = pathlib.Path(__file__).resolve().parent
 PIN = json.loads((HERE / 'pin.json').read_text(encoding='utf-8'))
 CERT = HERE / 'diagnostics-recipient.pem'
-CERT_SHA256 = '4bd03840fa9b27a6b474e500df52fd663b50f9e563d60b1e92d633c1797bbb2d'
+CERT_SHA256 = '3448ed9c2324eec39f859457c35e2caaa726f4bfcffbc93f5f38b08c367541bd'
 KEEP = 32 << 20   # bytes kept from the end of each private log
 WINDOWS = os.name == 'nt'
 PLATFORM = 'windows-arm64' if WINDOWS else 'linux-arm64'

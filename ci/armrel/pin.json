@@ -1,20 +1,20 @@
 {
   "schema": "stackbite.armrel.pin.v1",
   "repository": "shinick-dev/stackbite",
-  "commit": "da067510653c0f0439190250366ecb884d910e69",
-  "version": "0.9.5",
+  "commit": "124d1b6feb9d22a6ca377434afc03458dbe4af38",
+  "version": "0.9.6",
   "toolchain": "1.99.1",
   "msrv": "1.85.1",
   "baseline": {
     "windows": {
-      "name": "stackbite-0.9.0-windows-arm64-cebe97ba9d5a.zip",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.0/stackbite-0.9.0-windows-arm64-cebe97ba9d5a.zip",
-      "sha256": "ee731bcb9f2c7108f19991922adac57d9aa06a1d6a071a05281fa41549b4f905"
+      "name": "stackbite-0.9.5-windows-arm64-da067510653c.zip",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.5/stackbite-0.9.5-windows-arm64-da067510653c.zip",
+      "sha256": "2563a6e427e76ba4eb71f009aebf0812da3e5e1fe0f3a873fda1dcb53b8c9f9b"
     },
     "linux": {
-      "name": "stackbite-0.9.0-linux-arm64-cebe97ba9d5a.tar.gz",
-      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.0/stackbite-0.9.0-linux-arm64-cebe97ba9d5a.tar.gz",
-      "sha256": "061a4809a01f4da37d32b899a0a4ca83341fa9d0f24425a8e4f42614b1a0cdc3"
+      "name": "stackbite-0.9.5-linux-arm64-da067510653c.tar.gz",
+      "url": "https://github.com/Shinick-Han/stackbite/releases/download/v0.9.5/stackbite-0.9.5-linux-arm64-da067510653c.tar.gz",
+      "sha256": "7a6bc31cf36f01ebb60a55ae4150f6fcf230a3f8985ff499bc9f47a0a7d69246"
     }
   },
   "conpty": {
