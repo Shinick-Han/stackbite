@@ -9,7 +9,7 @@ import hashlib, json, os, pathlib, platform, shutil, subprocess, sys, tarfile, t
 HERE = pathlib.Path(__file__).resolve().parent
 PIN = json.loads((HERE / 'pin.json').read_text(encoding='utf-8'))
 CERT = HERE / 'diagnostics-recipient.pem'
-CERT_SHA256 = '4bd03840fa9b27a6b474e500df52fd663b50f9e563d60b1e92d633c1797bbb2d'
+CERT_SHA256 = '3448ed9c2324eec39f859457c35e2caaa726f4bfcffbc93f5f38b08c367541bd'
 KEEP = 32 << 20
 BINS = ['stackbite-agent', 'stackbite-launcher', 'stackbite-managementd', 'stackbite-terminald', 'stackbite-tui']
 SECRETS = ('GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_CACHE_URL',
@@ -238,7 +238,7 @@ def mode_run():
     call('archive', publish)
 
     built = ok
-    qroot = pathlib.Path(tempfile.mkdtemp(prefix='q095-', dir='/private/tmp'))
+    qroot = pathlib.Path(tempfile.mkdtemp(prefix='q096-', dir='/private/tmp'))
     os.chmod(qroot, 0o700)
     (qroot / 't').mkdir(mode=0o700)
     qa = clean(os.environ)
