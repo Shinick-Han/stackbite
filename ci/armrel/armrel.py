@@ -12,7 +12,7 @@ import hashlib, json, os, pathlib, shutil, subprocess, sys, tarfile, time, urlli
 HERE = pathlib.Path(__file__).resolve().parent
 PIN = json.loads((HERE / 'pin.json').read_text(encoding='utf-8'))
 CERT = HERE / 'diagnostics-recipient.pem'
-CERT_SHA256 = '06d993c89c3843e3ac8192b560fd383fbfcbdbf3179f37099dd25c9656c5d2f0'
+CERT_SHA256 = '4bd03840fa9b27a6b474e500df52fd663b50f9e563d60b1e92d633c1797bbb2d'
 KEEP = 32 << 20   # bytes kept from the end of each private log
 WINDOWS = os.name == 'nt'
 PLATFORM = 'windows-arm64' if WINDOWS else 'linux-arm64'
@@ -319,12 +319,22 @@ def mode_run():
         return scratch[-1]
 
     qa = clean(os.environ)
+    if WINDOWS:
+        qa_python = work / 'venv/Scripts/python.exe'
+    else:
+        qa_python = work / 'qa-venv/bin/python'
+        ok = built
+        run('qa-venv', [python, '-m', 'venv', work / 'qa-venv'], 600, environment=qa)
+        run('qa-requirements', [qa_python, '-m', 'pip', '--isolated', '--no-cache-dir', 'install',
+                                '--disable-pip-version-check', '--no-input', '--only-binary=:all:',
+                                '-r', source / 'requirements-build.txt'], 900, environment=qa)
+        built = ok
     checks = [
-        ('lifecycle-single', [python, '-B', 'scripts/qa/lifecycle_regression.py', '--bundle', bundle, '--qa-root', fresh('l'),
+        ('lifecycle-single', [qa_python, '-B', 'scripts/qa/lifecycle_regression.py', '--bundle', bundle, '--qa-root', fresh('l'),
                               '--expect-commit', commit, '--expect-version', version], 3600),
-        ('lifecycle-update', [python, '-B', 'scripts/qa/lifecycle_regression.py', '--bundle', bundle, '--qa-root', fresh('u'),
+        ('lifecycle-update', [qa_python, '-B', 'scripts/qa/lifecycle_regression.py', '--bundle', bundle, '--qa-root', fresh('u'),
                               '--expect-commit', commit, '--expect-version', version, '--old-bundle', old_bundle], 3600),
-        ('smoke', [python, '-B', 'scripts/qa/smoke/smoke.py', '--bundle', bundle, '--root', fresh('s'),
+        ('smoke', [qa_python, '-B', 'scripts/qa/smoke/smoke.py', '--bundle', bundle, '--root', fresh('s'),
                    '--receipt', private / 'smoke.json'], 5400),
     ]
     for name, argv, timeout in checks:
