@@ -4,7 +4,7 @@
   "description": "Verified native Stackbite CLI bootstrapper",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "bin": {
     "stackbite": "packaging/npm/bin/stackbite.js"

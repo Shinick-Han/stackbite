@@ -10,7 +10,7 @@ Linux and macOS. No Python installation is needed to run it.
 
 ## Install
 
-Install the current [Node.js LTS](https://nodejs.org/en/download) (Node.js 20 or
+Install the current [Node.js LTS](https://nodejs.org/en/download) (Node.js 22 or
 later is required), open a new terminal, and run:
 
 ```sh

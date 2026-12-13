@@ -7,7 +7,7 @@ StackBite는 Windows·Linux·macOS용 독립 Rust 애플리케이션이며 실�
 
 ## 설치
 
-현재 [Node.js LTS](https://nodejs.org/en/download)(Node.js 20 이상 필요)를 설치한 뒤
+현재 [Node.js LTS](https://nodejs.org/en/download)(Node.js 22 이상 필요)를 설치한 뒤
 새 터미널에서 실행합니다.
 
 ```sh

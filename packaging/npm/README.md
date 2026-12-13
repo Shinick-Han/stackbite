@@ -2,7 +2,7 @@
 
 StackBite 0.9.8 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
 with glibc 2.28 or newer, and macOS Apple Silicon and Intel (macOS 13+).
-Node.js 20 or newer is required.
+Node.js 22 or newer is required.
 The current [Node.js LTS](https://nodejs.org/en/download) is recommended.
 musl/Alpine Linux builds are not supplied. Python installation and compilation
 are unnecessary. Archive extraction requires `tar` (included in macOS, current
