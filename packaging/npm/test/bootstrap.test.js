@@ -84,6 +84,16 @@ test('Alpine/musl Linux fails explicitly before cache creation or download', asy
   await assert.rejects(fs.stat(cache), { code: 'ENOENT' });
   assert.equal(releaseSpec(value.manifest, 'linux', 'x64', { glibcVersionRuntime: '2.35' }).key, 'linux-x64');
 });
+test('Linux requires glibc 2.28 or newer before selecting a release', () => {
+  const { manifest } = fixture();
+  const select = glibcVersionRuntime => releaseSpec(manifest, 'linux', 'x64', { glibcVersionRuntime });
+  for (const version of ['1.99', '2.17', '2.27']) {
+    assert.throws(() => select(version), {
+      message: `Stackbite requires Linux x64/ARM64 with glibc 2.28+ (found ${version}). No release was downloaded.`
+    });
+  }
+  for (const version of ['2.28', '2.28.1', '2.35', '3.0']) assert.equal(select(version).key, 'linux-x64');
+});
 for (const platform of ['linux', 'win32']) test(`native tar installs and revalidates pinned ${platform} fixture without another download`, async t => {
   if (process.platform !== 'win32' && platform === 'win32') return t.skip('ZIP extraction requires Windows native bsdtar');
   const cache = await owned(t), value = fixture(platform), spec = releaseSpec(value.manifest, platform, 'x64');

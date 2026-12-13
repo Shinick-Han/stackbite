@@ -23,7 +23,10 @@ test('the npm package carries no oracle fixture or test file', t => {
   const done = spawnSync(process.execPath, [npmCli(), 'pack', '--dry-run', '--json', '--ignore-scripts', '--offline'],
     { cwd: COMPONENT, encoding: 'utf8', env: { ...process.env, npm_config_cache: cache, npm_config_loglevel: 'silent' } });
   assert.equal(done.status, 0, done.stderr);
-  const listed = JSON.parse(done.stdout)[0].files.map(entry => entry.path);
+  const parsed = JSON.parse(done.stdout);
+  const entry = Array.isArray(parsed) ? parsed[0] : parsed?.stackbite;
+  assert.ok(entry && Array.isArray(entry.files));
+  const listed = entry.files.map(file => file.path);
   assert.ok(listed.includes('packaging/npm/bin/stackbite.js'), JSON.stringify(listed));
   const leaked = listed.filter(file => file.startsWith('tests/') || file.startsWith('packaging/npm/test/')
     || file.startsWith('scripts/') || /python-oracle|oracle|\.py$/.test(file));

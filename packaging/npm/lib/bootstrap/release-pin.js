@@ -15,6 +15,10 @@ function checkLinuxRuntime(platform, runtime) {
     if (typeof glibc !== 'string' || !/^\d+\.\d+(?:\.\d+)?$/.test(glibc)) {
       fail('Stackbite requires Linux x64/ARM64 with glibc; Alpine/musl Linux is unsupported. No release was downloaded.');
     }
+    const [major, minor] = glibc.split('.').map(Number);
+    if (major < 2 || (major === 2 && minor < 28)) {
+      fail('Stackbite requires Linux x64/ARM64 with glibc 2.28+ (found ' + glibc + '). No release was downloaded.');
+    }
   }
 }
 function checkReleaseIdentity(manifest) {

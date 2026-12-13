@@ -15,7 +15,7 @@
     "packaging/npm/release.json"
   ],
   "scripts": {
-    "test": "node --test packaging/npm/test/*.test.js"
+    "test": "node packaging/npm/test/run.js"
   },
   "repository": {
     "type": "git",

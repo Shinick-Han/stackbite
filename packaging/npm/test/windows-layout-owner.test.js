@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const { existsSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { judgeWindowsLink, readWindowsOwners, OTHER_OWNER, SHARED_HOLDER } = require('../lib/uninstall-registration');
@@ -16,7 +17,17 @@ const without = (...names) => Object.fromEntries(Object.entries(process.env)
 const fixed = (user, owner, holderOwner) => ({ read: async () => ({ user, owners: [owner, holderOwner] }) });
 
 test('the reasons are the engine\'s own', async () => {
-  const engine = await fs.readFile(path.join(__dirname, '../../../rust/crates/private-files/src/layout_link.rs'), 'utf8');
+  const root = path.resolve(__dirname, '../../..');
+  if (!existsSync(path.join(root, 'rust/Cargo.toml'))) {
+    assert.ok(!existsSync(path.join(root, 'rust')) && existsSync(path.join(root, 'install.sh'))
+      && existsSync(path.join(root, 'install.ps1')), 'Unexpected checkout layout');
+    const source = await fs.readFile(path.join(__dirname, '../lib/uninstall-registration.js'), 'utf8');
+    assert.ok(source.includes("const OTHER_OWNER = 'the link is owned by another user';"));
+    assert.ok(source.includes("const SHARED_HOLDER = 'the directory holding the link can be rewritten by another user';"));
+    assert.ok(source.includes(`const TRUSTED_INSTALLER = '${TRUSTED_INSTALLER}';`));
+    return;
+  }
+  const engine = await fs.readFile(path.join(root, 'rust/crates/private-files/src/layout_link.rs'), 'utf8');
   for (const reason of [OTHER_OWNER, SHARED_HOLDER]) assert.ok(engine.includes(JSON.stringify(reason)), reason);
   assert.ok(engine.includes(JSON.stringify(TRUSTED_INSTALLER)));
 });

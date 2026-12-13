@@ -192,7 +192,8 @@ test('warm launches stay quiet and preserve native arguments containing setup', 
 
 test('real npm entrypoint check fails offline without creating cache or state', async t => {
   const area = await owned(t);
-  const environment = { ...process.env, LOCALAPPDATA: area, XDG_CACHE_HOME: area, STACKBITE_STATE_DIR: path.join(area, 'state') };
+  const environment = { ...process.env, HOME: area, USERPROFILE: area, XDG_DATA_HOME: path.join(area, 'data'),
+    LOCALAPPDATA: area, XDG_CACHE_HOME: area, STACKBITE_STATE_DIR: path.join(area, 'state') };
   const result = spawnSync(process.execPath, [path.resolve(__dirname, '../bin/stackbite.js'), 'setup', '--check'],
     { env: environment, encoding: 'utf8', timeout: 5000 });
   assert.equal(result.status, 1); assert.equal(result.stdout, '');

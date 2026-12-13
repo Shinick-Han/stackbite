@@ -34,7 +34,20 @@ try {
     $zip = Join-Path $temp 'release.zip'
     Write-Host "Downloading Stackbite $version..."
     $client = New-Object Net.WebClient
-    try { $client.DownloadFile($url, $zip) } finally { $client.Dispose() }
+    $restoreTls = $false
+    try {
+        if ($url -like 'https://*') {
+            $prevTls = [Net.ServicePointManager]::SecurityProtocol
+            if ($prevTls -ne 0 -and (($prevTls -band [Net.SecurityProtocolType]::Tls12) -eq 0)) {
+                [Net.ServicePointManager]::SecurityProtocol = $prevTls -bor [Net.SecurityProtocolType]::Tls12
+                $restoreTls = $true
+            }
+        }
+        $client.DownloadFile($url, $zip)
+    } finally {
+        if ($restoreTls) { [Net.ServicePointManager]::SecurityProtocol = $prevTls }
+        $client.Dispose()
+    }
     $hash = [Security.Cryptography.SHA256]::Create()
     $stream = [IO.File]::OpenRead($zip)
     try { $actual = [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '') }
@@ -82,7 +95,7 @@ try {
     if (-not $NoRun -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
         $exe = Join-Path (Join-Path (Join-Path $env:LOCALAPPDATA 'Stackbite\app') ($version + '-' + $commit.Substring(0, 12))) 'stackbite.exe'
         & $exe
-        if ($LASTEXITCODE -ne 0) { throw "Stackbite exited with code $LASTEXITCODE" }
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Stackbite installation succeeded, but Stackbite exited with code $LASTEXITCODE." }
     }
 } finally {
     if ([IO.Directory]::Exists($temp)) { [IO.Directory]::Delete($temp, $true) }
