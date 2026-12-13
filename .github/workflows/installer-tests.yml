@@ -36,5 +36,29 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
-      - name: Run npm bootstrapper and installer pin tests
-        run: npm test
+      - name: Run npm bootstrapper and installer pin tests (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm_root="$(mktemp -d "/tmp/sbqa-npm.XXXXXX")"
+          chmod 700 "$npm_root"
+          trap 'rm -rf "$npm_root"' EXIT
+          TMPDIR="$npm_root" TEMP="$npm_root" TMP="$npm_root" npm test
+
+      - name: Run npm bootstrapper and installer pin tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $npmRoot = Join-Path ($env:SystemDrive + '\') ("tmp\sbqa-npm-$PID")
+          New-Item -ItemType Directory -Force -Path $npmRoot | Out-Null
+          try {
+            $env:TEMP = $npmRoot
+            $env:TMP = $npmRoot
+            $env:TMPDIR = $npmRoot
+            npm test
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -LiteralPath $npmRoot -Recurse -Force -ErrorAction SilentlyContinue
+          }
