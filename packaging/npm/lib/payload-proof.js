@@ -15,7 +15,7 @@
 // installation without one keeps hashing on every start.
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 
 const ENVIRONMENT = 'STACKBITE_PACKAGE_PROOF';
 const SCHEMA = 'stackbite-npm-payload-proof-v1';
@@ -68,11 +68,18 @@ function holds(proof, root, value) {
 }
 // Best effort: a start that cannot record its proof hashes again next time.
 function keep(proof, root, value) {
-  const file = recordPath(proof, root), temporary = `${file}.${process.pid}.tmp`;
+  const file = recordPath(proof, root);
+  let temporary = null, created = false;
   try {
-    fs.writeFileSync(temporary, JSON.stringify({ schema: SCHEMA, claim: value }), { flag: 'wx', mode: 0o600 });
+    temporary = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    const fd = fs.openSync(temporary, 'wx', 0o600);
+    created = true;
+    try { fs.writeFileSync(fd, JSON.stringify({ schema: SCHEMA, claim: value })); }
+    finally { fs.closeSync(fd); }
     fs.renameSync(temporary, file);
-  } catch { try { fs.unlinkSync(temporary); } catch { /* nothing was written */ } }
+  } catch {
+    if (created && temporary) { try { fs.unlinkSync(temporary); } catch { /* ignore */ } }
+  }
 }
 
 module.exports = { ENVIRONMENT, SCHEMA, select, stamp, claim, holds, keep };

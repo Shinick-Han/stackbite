@@ -194,12 +194,19 @@ test('real npm entrypoint check fails offline without creating cache or state', 
   const area = await owned(t);
   const environment = { ...process.env, HOME: area, USERPROFILE: area, XDG_DATA_HOME: path.join(area, 'data'),
     LOCALAPPDATA: area, XDG_CACHE_HOME: area, STACKBITE_STATE_DIR: path.join(area, 'state') };
-  const result = spawnSync(process.execPath, [path.resolve(__dirname, '../bin/stackbite.js'), 'setup', '--check'],
-    { env: environment, encoding: 'utf8', timeout: 5000 });
+  delete environment.STACKBITE_DEBUG;
+  const check = env => spawnSync(process.execPath, [path.resolve(__dirname, '../bin/stackbite.js'), 'setup', '--check'],
+    { env, encoding: 'utf8', timeout: 5000 });
+  const result = check(environment);
   assert.equal(result.status, 1); assert.equal(result.stdout, '');
   const shipped = require('../release.json');
   const hostPinned = Boolean(shipped.platforms?.[`${process.platform}-${process.arch}`]);
   assert.match(result.stderr, hostPinned ? /not cached; run stackbite setup/ : /Invalid pinned release asset/);
+  if (hostPinned) assert.match(result.stderr, /\[STACKBITE_NOT_CACHED\]/);
+  assert.doesNotMatch(result.stderr, /\n    at /);
+  const debug = check({ ...environment, STACKBITE_DEBUG: '1' });
+  assert.equal(debug.status, 1);
+  assert.match(debug.stderr, /\n    at /);
   assert.deepEqual(await fs.readdir(area), []);
 });
 

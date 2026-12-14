@@ -67,6 +67,19 @@ test('the second warm start records a full validation and later starts hash no m
   assert.equal(c.counter.downloads, 1);
 });
 
+test('a warm start records its proof without touching a temporary file left by the same PID', async t => {
+  const c = await area(t);
+  assert.deepEqual(await c.run(), { result: ok, hashed: c.pinned });
+  const [name] = await records(c), record = path.join(c.proofs, name);
+  const foreign = `${record}.${process.pid}.tmp`;
+  await fs.unlink(record);
+  await fs.writeFile(foreign, 'foreign-marker');
+  assert.deepEqual(await c.run(), { result: ok, hashed: c.pinned });
+  assert.equal(await fs.readFile(foreign, 'utf8'), 'foreign-marker');
+  assert.deepEqual((await fs.readdir(c.proofs)).sort(), [name, path.basename(foreign)]);
+  assert.deepEqual(await c.run(), { result: ok, hashed: 0 });
+});
+
 test('without the installation update directory nothing is recorded and every start hashes every member', async t => {
   const c = await area(t, { store: false });
   for (let start = 0; start < 3; start++) assert.deepEqual(await c.run(), { result: ok, hashed: c.pinned });
