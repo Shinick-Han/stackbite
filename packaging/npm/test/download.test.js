@@ -103,3 +103,60 @@ test('an interrupted HTTP body identifies the download stage and preserves its c
   });
   assert.equal(requests, 1);
 });
+
+const activeTimers = () => process.getActiveResourcesInfo().filter(type => type === 'Timeout').length;
+
+test('invalid initial URL leaves no download deadline running', async t => {
+  const destination = path.join(await owned(t), 'invalid');
+  const before = activeTimers();
+  await assert.rejects(download({ ...spec, url: 'http://github.com/archive' }, destination, { timeout: 1000 }), /HTTPS origin/);
+  assert.equal(activeTimers(), before);
+});
+
+for (const statuses of [[503], [429, 502], [504]]) {
+  test('download verifies the pinned archive after ' + statuses.join(', '), async t => {
+    const destination = path.join(await owned(t), 'archive'), calls = [];
+    const responses = [...statuses.map(status => ({ status })), { chunks: [body] }];
+    await download(spec, destination, { request: transport(responses, calls), retryDelayMs: 0 });
+    assert.equal(calls.length, statuses.length + 1);
+    assert.ok(calls.every(call => call.options.signal === calls[0].options.signal));
+    assert.equal(digest(await fs.readFile(destination)), spec.sha256);
+  });
+}
+
+test('only transient statuses retry and exhausted requests never open the destination', async t => {
+  const destination = path.join(await owned(t), 'archive');
+  for (const [status, attempts, retries] of [[502, 3], [503, 1, 0], [403, 1], [404, 1], [500, 1]]) {
+    const calls = [], responses = [];
+    const send = transport(Array(attempts).fill({ status }), calls);
+    const request = (url, options, callback) => send(url, options, response => {
+      responses.push(response);
+      callback(response);
+    });
+    await assert.rejects(download(spec, destination, { request, retries, retryDelayMs: 0 }), /Release download was not available/);
+    assert.equal(calls.length, attempts, String(status));
+    assert.ok(responses.every(response => response.destroyed));
+    await assert.rejects(fs.stat(destination), { code: 'ENOENT' });
+  }
+});
+
+test('a transient CDN error restarts at the pinned URL with a fresh redirect budget', async t => {
+  const destination = path.join(await owned(t), 'archive'), calls = [];
+  const location = 'https://release-assets.githubusercontent.com/owned?signature=fixture';
+  const redirect = { status: 302, headers: { location } };
+  const request = transport([redirect, { status: 503 }, ...Array(5).fill(redirect), { chunks: [body] }], calls);
+  await download(spec, destination, { request, retryDelayMs: 0 });
+  assert.deepEqual(calls.map(call => call.url), [spec.url, location, spec.url, ...Array(5).fill(location)]);
+  assert.equal(digest(await fs.readFile(destination)), spec.sha256);
+});
+
+test('the shared deadline cancels the retry delay and leaves no timer or file', async t => {
+  const destination = path.join(await owned(t), 'archive'), calls = [];
+  const request = transport([{ status: 429 }, { chunks: [body] }], calls);
+  const before = activeTimers();
+  await assert.rejects(download(spec, destination, { request, timeout: 30, retryDelayMs: 3000 }), { name: 'AbortError' });
+  assert.equal(activeTimers(), before);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.signal.aborted, true);
+  await assert.rejects(fs.stat(destination), { code: 'ENOENT' });
+});

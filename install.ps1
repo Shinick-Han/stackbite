@@ -28,7 +28,11 @@ $acl = New-Object Security.AccessControl.DirectorySecurity
 $acl.SetAccessRuleProtection($true, $false)
 $rule = New-Object Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
 $acl.AddAccessRule($rule)
-[IO.Directory]::CreateDirectory($temp, $acl) | Out-Null
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    [IO.FileSystemAclExtensions]::CreateDirectory($acl, $temp) | Out-Null
+} else {
+    [IO.Directory]::CreateDirectory($temp, $acl) | Out-Null
+}
 try {
     $zip = Join-Path $temp 'release.zip'
     Write-Host "Downloading Stackbite $version..."

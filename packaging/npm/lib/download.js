@@ -3,6 +3,7 @@ const https = require('node:https');
 const { createWriteStream } = require('node:fs');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
+const { setTimeout: delay } = require('node:timers/promises');
 const { LIMITS, fail, hashFile } = require('./common');
 
 function secureURL(value) {
@@ -26,21 +27,28 @@ function acceptResponse(response, spec) {
   const length = response.headers['content-length'];
   if (length !== undefined && String(spec.size) !== length) { response.destroy(); fail('Release download size mismatch'); }
 }
-async function download(spec, destination, { request = https.get, timeout = LIMITS.timeout } = {}) {
+async function download(spec, destination, { request = https.get, timeout = LIMITS.timeout, retries = 2, retryDelayMs = 200 } = {}) {
   if (!Number.isSafeInteger(spec.size) || spec.size <= 0 || spec.size > LIMITS.download) fail('Invalid pinned download size');
+  const initial = secureURL(spec.url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
-  let current = secureURL(spec.url);
   try {
-    for (let redirects = 0; redirects <= 5; redirects++) {
-      const response = await new Promise((resolve, reject) => {
-        const req = request(current, { signal: controller.signal, headers: {
-          'User-Agent': 'Stackbite-npm-bootstrap', 'Accept-Encoding': 'identity', Accept: 'application/octet-stream'
-        } }, resolve);
-        req.once('error', () => reject(new Error('Release download failed or timed out')));
-      });
-      if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      let current = initial, response;
+      for (let redirects = 0; redirects <= 5; redirects++) {
+        response = await new Promise((resolve, reject) => {
+          const req = request(current, { signal: controller.signal, headers: {
+            'User-Agent': 'Stackbite-npm-bootstrap', 'Accept-Encoding': 'identity', Accept: 'application/octet-stream'
+          } }, resolve);
+          req.once('error', () => reject(new Error('Release download failed or timed out')));
+        });
+        if (![301, 302, 303, 307, 308].includes(response.statusCode)) break;
         current = redirectTarget(response, redirects, current);
+      }
+      if (attempt < retries && [429, 502, 503, 504].includes(response.statusCode)) {
+        response.destroy();
+        controller.signal.throwIfAborted();
+        if (retryDelayMs > 0) await delay(retryDelayMs, undefined, { signal: controller.signal });
         continue;
       }
       acceptResponse(response, spec);

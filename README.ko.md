@@ -46,9 +46,12 @@ Alpine/musl 배포본은 제공하지 않습니다. 배포 파일, 실제 검사
 
 - **Menu**에서 Room과 Seat를 만듭니다. **New Seat**에서 Enter를 누르면 셸이 열립니다.
 - 터미널을 분할하고, 클릭으로 포커스를 옮기고, 경계선을 드래그해 크기를 바꿉니다.
-- sidebar를 **Rooms**와 **Files**로 전환합니다. Files는 선택한 Room 폴더
-  안의 파일만 읽기 전용으로 미리 보며, Room 안에서 밖을 가리키는 링크는 열리지
-  않습니다. **New Room**과 Room 설정의 폴더 선택기는 Room 서버의 디렉터리를 탐색합니다.
+- 사이드바에서 **Rooms**, **Files**, **Changes** 탭을 전환합니다. **Files**에서는
+  선택한 Room 폴더 안의 파일만 읽기 전용으로 미리 볼 수 있습니다. 폴더 밖을 가리키는
+  링크는 열리지 않습니다. **Changes**에서는 현재 활성 Seat의 작업 폴더에 대한 Git 상태와
+  diff를 읽기 전용으로 확인합니다. **New Room**과 Room 설정의 폴더 선택기는 Room 서버의
+  디렉터리를 탐색합니다.
+- **New Seat**에서 **Worktree: On**을 선택하면 해당 Seat가 별도의 Git worktree에서 시작됩니다.
 - 창을 닫아도 native owner가 소유한 작업은 계속되며, 나중에 다시 연결합니다.
 
 ## 원격 실행 host
@@ -83,6 +86,7 @@ host에 속합니다.
 | `c` | New Seat |
 | `n` | Find Room or Seat |
 | `f` | Focus list |
+| `j` | Next attention Seat |
 | `%` / `"` | Split right / down |
 | `o` | Focus next pane |
 | `z` | Zoom or restore pane |
