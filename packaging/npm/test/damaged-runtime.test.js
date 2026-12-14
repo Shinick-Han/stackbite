@@ -1,7 +1,4 @@
 'use strict';
-// A published runtime of this package's pin whose payload no longer verifies
-// (U25/U27): the damaged image is never run, --help/--version still answer,
-// and removal starts from a private verified copy of the pinned runtime.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -15,7 +12,6 @@ const { fixture, publishFixture, zipExtract, snapshot } = require('./fixtures');
 const arch = platform => platform === 'darwin' ? 'arm64' : 'x64';
 const REASON = 'Release file SHA-256 mismatch: runtime/owned.txt';
 
-// An isolated installation whose published runtime has one same-size damaged member.
 async function damaged(t, platform, { damage = true } = {}) {
   const area = await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-damaged-'));
   t.after(() => fs.rm(area, { recursive: true, force: true }));
@@ -54,7 +50,6 @@ for (const platform of ['win32', 'linux', 'darwin']) {
     const fixed = await damaged(t, platform), before = await snapshot(fixed.area);
     for (const argv of [['--version'], ['--help'], ['-h']]) {
       const attempt = inert(fixed);
-      // Exit 1: the question is answered, and the installation is reported unusable.
       assert.deepEqual(await main(argv, attempt.value), { code: 1, signal: null });
       const stdout = attempt.out.join(''), stderr = attempt.err.join('');
       if (argv[0] === '--version') assert.equal(stdout, `Stackbite ${fixed.sample.manifest.version} (${fixed.sample.manifest.commit})\n`);
@@ -93,7 +88,6 @@ for (const platform of ['win32', 'linux', 'darwin']) {
       assert.match(attempt.err.join(''), /failed verification \(Release file SHA-256 mismatch: runtime\/owned\.txt\) and is not run/);
       await assert.rejects(fs.lstat(stage), { code: 'ENOENT' });
     }
-    // Nothing was published or repaired in place; the engine alone removes.
     assert.deepEqual(await snapshot(fixed.area), before);
   });
 }
@@ -133,7 +127,6 @@ test('an intact published runtime is unaffected: help runs the runtime and remov
 });
 
 test('an image that is not this pin is not treated as a damaged installation', async t => {
-  // Planted checksum documents: no ownership evidence, so removal obtains no runtime.
   const fixed = await damaged(t, 'linux');
   await fs.writeFile(path.join(fixed.target, 'SHA256SUMS.json'), '{"planted":"payload"}');
   const before = await snapshot(fixed.area);

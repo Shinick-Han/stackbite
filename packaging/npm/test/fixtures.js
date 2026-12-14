@@ -5,10 +5,8 @@ const COMMIT = 'a'.repeat(40);
 const VERSION = require('../../../package.json').version;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const HOSTS = { 'win32-x64': 'windows-x64', 'win32-arm64': 'windows-arm64', 'linux-x64': 'linux-x86_64', 'linux-arm64': 'linux-arm64', 'darwin-x64': 'macos-x86_64', 'darwin-arm64': 'macos-arm64' };
-// Fixture releases are signed by a key made for this process; `bootstrap` below is the launcher anchored to it.
 const testKey = generateKeyPairSync('ed25519');
 const updatePublicKey = testKey.publicKey.export({ format: 'der', type: 'spki' }).subarray(12).toString('hex');
-// Signs every pinned platform of a fixture manifest again, after a test changed what the signature covers.
 function signPinned(manifest) {
   for (const [key, pinned] of Object.entries(manifest.platforms)) {
     pinned.signature = sign(null, Buffer.from('Stackbite portable update v1\n' + JSON.stringify({ commit: manifest.commit, platform: HOSTS[key],
@@ -19,7 +17,6 @@ function signPinned(manifest) {
 const launcher = require('../lib/bootstrap');
 const bootstrap = { ...launcher,
   releaseSpec: (manifest, platform, arch, runtime = {}) => launcher.releaseSpec(manifest, platform, arch, { updatePublicKey, ...runtime }),
-  // Without a fixture manifest the shipped release.json is read, and that one answers to the shipped anchor.
   main: (argv, options = {}) => launcher.main(argv, options.manifest ? { updatePublicKey, ...options } : options) };
 function tar(records) {
   const blocks = [];
@@ -103,24 +100,17 @@ async function safeDirectory(directory) {
   const info = await fs.lstat(directory);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Cache directory contains a link or non-directory');
 }
-// Validation fixtures contain inert image bytes. The publication double
-// places those bytes where the launcher can validate the resulting image.
 async function publishFixture(payload, target, spec, { existing }) {
   const fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os');
   const { exists, inside } = require('../lib/common');
-  // Inert images may only land in a disposable area, never an installed root.
   if (!inside(path.resolve(os.tmpdir()), path.resolve(target))) throw new Error(`fixture publication outside the temporary area: ${target}`);
   if (existing || payload === target) return;
   await safeDirectory(path.dirname(target));
-  // A download stage moves; an adopted previous-layout image is copied and stays.
   try {
     if (path.basename(path.dirname(payload)) === 'extract') await fs.rename(payload, target);
     else await fs.cp(payload, target, { recursive: true, errorOnExist: true, force: false });
   } catch (error) { if (!await exists(target)) throw error; }
 }
-// GNU tar cannot read ZIP; only Windows' native bsdtar can. This stands in for
-// that one process on other hosts: it writes exactly the archive's members
-// under the destination, creates nothing else and exits 1 on any other input.
 function zipTarStandIn(executable, args) {
   const { EventEmitter } = require('node:events'), fs = require('node:fs'), path = require('node:path');
   const { inflateRawSync } = require('node:zlib');
@@ -153,8 +143,6 @@ function zipTarStandIn(executable, args) {
   });
   return child;
 }
-// extractImpl for a simulated Windows release. The package's own ZIP parsing
-// and member validation always run; a Windows host also runs its native tar.
 function zipExtract(host = process.platform) {
   const { extractArchive } = require('../lib/archive');
   if (host === 'win32') return extractArchive;

@@ -1,6 +1,4 @@
 'use strict';
-// An accepted removal journal saved before its capsule existed
-// (phase prepared, no recovery_command) and no cached runtime for this package.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -34,7 +32,6 @@ async function company(t, platform, changes = {}) {
   await fs.writeFile(journal, JSON.stringify(record));
   await fs.writeFile(path.join(root, 'default-install.json'),
     JSON.stringify({ installation_id: INCARNATION, home: path.join(area, 'old-payload'), state: path.join(area, 'state') }));
-  // The previously installed release is cached under its own key; this package's is not.
   const cache = path.join(area, 'cache');
   await fs.mkdir(path.join(cache, 'v1-' + 'c'.repeat(64)), { recursive: true });
   return { area, environment, root, journal, record, cache };
@@ -44,7 +41,6 @@ function options(platform, sample, base, overrides = {}) {
   const stages = [], calls = [];
   const value = { manifest: sample.manifest, platform, arch: arch(platform), glibcVersionRuntime: '2.28',
     environment: base.environment, cache: base.cache, progress: () => {},
-    // A Windows ZIP is extracted by Windows' native tar; other hosts stand in for that process only.
     ...(platform === 'win32' ? { extractImpl: zipExtract() } : {}),
     async downloadImpl(spec, archive) { stages.push(path.dirname(archive)); await fs.writeFile(archive, sample.bytes); },
     spawnImpl(executable, args, spawnOptions) {
@@ -65,7 +61,6 @@ for (const platform of ['win32', 'linux', 'darwin']) {
       const run = options(platform, sample, base, {
         spawnImpl(executable, args, spawnOptions) {
           run.calls.push({ executable, args, environment: spawnOptions.env });
-          // The engine runs from the verified stage while the stage exists.
           seen.push(fs.readFile(executable));
           const child = new EventEmitter();
           setImmediate(() => child.emit('exit', 2, null));
@@ -83,10 +78,8 @@ for (const platform of ['win32', 'linux', 'darwin']) {
       assert.equal(call.environment.STACKBITE_NPM_REGISTRATION, undefined);
       assert.equal(call.environment.STACKBITE_INSTALL_BASELINE, undefined);
       assert.equal(call.environment.LOCALAPPDATA, base.environment.LOCALAPPDATA);
-      // The stage was owned by this run and is gone after the engine exited.
       await assert.rejects(fs.lstat(stage), { code: 'ENOENT' });
     }
-    // Nothing was published: no cache entry, locator, preparation or journal change.
     assert.deepEqual(await snapshot(base.area), before);
   });
 
@@ -104,7 +97,6 @@ for (const platform of ['win32', 'linux', 'darwin']) {
 }
 
 function rebuilt(platform, sample, mutate) {
-  // Re-pin a modified archive so it passes the size/hash gate and reaches extraction/validation.
   const records = Object.entries(sample.files).map(([name, data]) => ({ name: sample.root + '/' + name, data,
     mode: name === sample.image ? 0o100755 : 0o100644 }));
   mutate(records);
@@ -132,7 +124,6 @@ for (const platform of ['win32', 'linux']) {
       const run = options(platform, sample, base, { spawnImpl: () => assert.fail('tampered runtime executed') });
       await assert.rejects(main(['uninstall'], run.value),
         /SHA-256|mismatch|Unsafe archive path|disagree|Pinned archive|Invalid pinned/);
-      // The refusal came from verifying the obtained archive, not from skipping the route.
       assert.equal(run.stages.length, 1);
       for (const stage of run.stages) await assert.rejects(fs.lstat(stage), { code: 'ENOENT' });
       assert.deepEqual(await snapshot(base.area), before);
@@ -206,7 +197,6 @@ for (const platform of ['win32', 'linux']) {
   test(`${platform}: a helper handed the removal keeps its staged runtime; finished or foreign handoffs do not`, async t => {
     const base = await company(t, platform), sample = fixture(platform);
     const cases = [
-      // The engine hands off to a helper started from its own image and exits.
       { name: 'waiting helper', keep: true, write: (record, executable) => ({ ...record,
         parent_resume: { state: 'waiting', runtime: { path: executable, sha256: digest(sample.files[sample.image]) } } }) },
       { name: 'finalized', keep: false, write: null },
@@ -265,7 +255,6 @@ test('the ZIP stand-in extracts exactly the pinned members, as native tar does w
   assert.deepEqual(files, Object.fromEntries(Object.entries(sample.files)
     .map(([name, bytes]) => [sample.root + '/' + name, digest(bytes)]).sort(([a], [b]) => a < b ? -1 : 1)));
   for (const tree of Object.values(trees)) assert.deepEqual(tree, trees.linux);
-  // The package refuses an escaping member before the stand-in is started; the stand-in itself never writes outside.
   const escaping = rebuilt('win32', sample, records => records.push({ name: sample.root + '/../../planted', data: 'planted' }));
   const hostile = path.join(area, 'hostile'), target = path.join(hostile, 'inner');
   await fs.mkdir(target, { recursive: true });

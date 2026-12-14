@@ -1,7 +1,4 @@
 'use strict';
-// A warm start reads the installation locator and resolves the runtime root
-// once per decision, while still hashing every pinned member of the image it
-// runs: no download, no publisher child and no damaged image is accepted.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -9,7 +6,6 @@ const path = require('node:path');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
 
-// Count reads before bootstrap binds the helpers.
 const common = require('../lib/common');
 const reads = [], hashed = [];
 const originalRead = common.readSmall, originalHash = common.hashFile, originalHashSync = common.hashFileSync;
@@ -35,7 +31,6 @@ function options(c, value, counter, extra = {}) {
       return child;
     }, ...extra };
 }
-// Pinned members of a fixture image other than the checksum documents themselves.
 const pinned = value => Object.keys(value.files).filter(name => !['SHA256SUMS.json', 'SHA256SUMS'].includes(name));
 async function warmRun(c, value, counter) {
   reads.length = 0; hashed.length = 0;
@@ -52,8 +47,6 @@ test('a warm app/ runtime start shares one locator read per decision and still h
   const real = await fs.realpath(target);
   for (let run = 0; run < 2; run++) {
     const observed = await warmRun(c, value, counter);
-    // The baseline capture and the publication decision (whose staging check
-    // shares that read); before, the decision read it twice more.
     assert.equal(observed.reads.filter(file => file === locator).length, 3);
     assert.deepEqual(observed.hashed.map(file => path.relative(real, file).split(path.sep).join('/')).sort(),
       pinned(value).sort());
@@ -117,8 +110,6 @@ test('a warm locator-selected home reads its selection once and still refuses da
   const locator = await writeLocator(c.root, home, path.join(c.directory, 'state'));
   const real = await fs.realpath(home);
   const observed = await warmRun(c, value, counter);
-  // Baseline capture, its staging check, one selection read and the shared
-  // publication read; before, the selection was read twice.
   assert.equal(observed.reads.filter(file => file === locator).length, 4);
   assert.deepEqual(observed.hashed.map(file => path.relative(real, file).split(path.sep).join('/')).sort(),
     pinned(value).sort());

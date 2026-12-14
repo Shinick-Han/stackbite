@@ -42,7 +42,6 @@ async function symlink(t, target, file) {
 async function npmLink(t, c) {
   return symlink(t, '../lib/node_modules/stackbite/packaging/npm/bin/stackbite.js', c.shim);
 }
-// On elevated Windows, NTFS stores symlink targets with backslashes.
 const readlinkPosix = async file => {
   const target = await fs.readlink(file);
   return process.platform === 'win32' ? target.replace(/\\/g, '/') : target;
@@ -103,8 +102,6 @@ for (const platform of ['linux', 'darwin']) {
       if (kind === 'parent') await fs.mkdir(path.join(lib, 'child'));
       if (kind === 'deleted-entry') await fs.unlink(c.entry);
       if (kind.startsWith('redirect') && process.platform !== 'win32') {
-        // On POSIX, `..` traverses the symlink target before ascending;
-        // Win32 lexically cancels `redirect\..` before resolving reparse points.
         assert.equal(path.resolve(path.dirname(c.shim), target), c.entry);
         assert.equal(await fs.realpath(c.shim), foreignEntry);
         assert.notEqual(await fs.realpath(c.shim), c.entry);
@@ -121,9 +118,6 @@ for (const platform of ['linux', 'darwin']) {
     });
   }
 }
-// LX (smoke R06): npm's prefix is ~/.local and ~/.local is a link. node runs
-// the package from its resolved path, so its prefix is the link's target; npm's
-// own command link at the launcher path is still recognised, not refused.
 for (const platform of ['linux', 'darwin']) {
   test(`fresh ${platform} setup with npm's prefix at a linked ~/.local keeps npm's own link`, async t => {
     const c = await fresh(t, platform);
@@ -136,8 +130,6 @@ for (const platform of ['linux', 'darwin']) {
     }
     c.options.packageRoot = path.join(real, 'lib/node_modules/stackbite');
     if (!await npmLink(t, c)) return;
-    // The engine's --record-install resolves its target's parent through the
-    // user's layout link (layout_links::arguments); the inert publisher does too.
     const publish = c.options.publishImpl;
     c.options.publishImpl = (payload, target, ...rest) => {
       const relative = path.relative(local, target);

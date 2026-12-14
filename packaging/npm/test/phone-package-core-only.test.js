@@ -1,6 +1,4 @@
 'use strict';
-// Core-only and full (Phone) release shapes over disposable fixtures; nothing is
-// downloaded from a network and no native image runs (spawn is a test double).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -40,14 +38,11 @@ for (const platform of ['win32', 'linux', 'darwin']) {
   test(`${platform}: a core release (no Phone members) installs, starts and answers without Phone bits`, async t => {
     const { value, spec, options, run, counts } = await setup(t, platform, CORE);
     assert.ok(!Object.keys(value.files).some(name => name.startsWith('phone/')));
-    // Cold --version/--help answer from the pin: no download, no runtime.
     for (const argv of [['--version'], ['--help']]) assert.deepEqual(await main(argv, run), { code: 0, signal: null });
     assert.deepEqual(counts(), { downloads: 0, spawns: 0 });
     const installed = await ensureBinary(spec, options);
     assert.equal(counts().downloads, 1);
     await assert.rejects(fs.lstat(path.join(installed.home, 'phone')), { code: 'ENOENT' });
-    // Warm core start, setup --check and explicit Phone activation all validate
-    // the complete core inventory; none downloads anything (no silent fetch).
     for (const argv of [[], ['--version'], ['setup', '--check'], ['phone', 'serve']]) {
       assert.deepEqual(await main(argv, { ...run, downloadImpl: () => assert.fail('cache must not download') }),
         { code: 0, signal: null });
@@ -78,7 +73,6 @@ for (const platform of ['win32', 'linux', 'darwin']) {
     await fs.writeFile(path.join(installed.home, 'stackbite-tui'), 'tampered');
     await assert.rejects(validatePayload(installed.home, spec, { includePhone: false }), /SHA-256 mismatch/);
     await fs.writeFile(path.join(installed.home, 'stackbite-tui'), CORE['stackbite-tui']);
-    // Another product version under the same pinned documents is not this release.
     const other = { ...spec, version: '0.0.1' };
     await assert.rejects(validatePayload(installed.home, other, { includePhone: false }), /identity mismatch/);
   });

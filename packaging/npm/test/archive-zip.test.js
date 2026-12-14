@@ -1,6 +1,4 @@
 'use strict';
-// ZIP structural parser characterization: exact accepted entries, refusal
-// precedence and file I/O order before any native extraction sees an archive.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -23,7 +21,6 @@ function extraField(kind, length = 0) {
   field.writeUInt16LE(kind, 0); field.writeUInt16LE(length, 2);
   return field;
 }
-// Values shared by a record's local header and its central directory entry.
 function recordFields(record) {
   const name = Buffer.from(record.name), data = Buffer.from(record.data || '');
   const method = record.method ?? (data.length ? 8 : 0);
@@ -56,7 +53,6 @@ function centralRecord(record, { name, method, compressed, crc, expanded, flags,
   directory.writeUInt32LE(record.localOffset ?? offset, 42);
   return [directory, name, extra, record.commentBytes || Buffer.alloc(0)];
 }
-// Each record may override any central or local field; offsets are returned for byte surgery.
 function build(records, { comment = Buffer.alloc(0) } = {}) {
   const local = [], central = [], localOffsets = [], centralPositions = [];
   let offset = 0, position = 0;
@@ -87,7 +83,6 @@ async function owned(t) {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   return root;
 }
-// Record every positional read and the close of the parser's file handle.
 async function traced(t, bytes) {
   const archive = path.join(await owned(t), 'archive.zip');
   await fs.writeFile(archive, bytes);
@@ -162,7 +157,6 @@ test('central record refusals and their precedence', async t => {
   const zip = build(VALID), first = zip.centralOffset;
   await refused(t, mutate(zip, b => b.writeUInt32LE(0, first)), 'Invalid ZIP member');
   await refused(t, mutate(zip, (b, z) => { b.writeUInt16LE(6, z.endOffset + 8); b.writeUInt16LE(6, z.endOffset + 10); }), 'Invalid ZIP member');
-  // Total expansion is charged before the member-level support checks.
   await refused(t, build([{ name: 'bomb', data: 'x', expanded: 0xffffffff, method: 99 }]).bytes, 'ZIP total expansion exceeds limit');
   await refused(t, build([{ name: 'big', data: 'x', expanded: LIMITS.member + 1 }]).bytes, 'Unsupported ZIP member');
   await refused(t, build([{ name: 'm', data: 'x', method: 12 }]).bytes, 'Unsupported ZIP member');
@@ -196,7 +190,6 @@ test('local header refusals, truncation and precedence before content', async t 
   await refused(t, build([{ name: 'a', data: 'x', localCrc: 1 }]).bytes, 'ZIP local size mismatch');
   await refused(t, build([{ name: 'a', data: 'x', localExpanded: 2 }]).bytes, 'ZIP local size mismatch');
   await refused(t, build([{ name: 'a', data: 'x', flags: 0x0808, localFlags: 0x0808, localCrc: 1, crc: 2 }]).bytes, 'ZIP content size/CRC mismatch');
-  // Member data that reaches into the central directory is an identity failure.
   const reach = build([{ name: 'a', data: 'xyz', method: 0 }]);
   await refused(t, mutate(reach, (b, z) => { b.writeUInt32LE(4, 18); b.writeUInt32LE(4, z.centralOffset + 20); }), 'ZIP local/central identity mismatch');
   const beyond = build([{ name: 'a', data: 'x', localOffset: 1 << 30 }]);
@@ -211,7 +204,6 @@ test('content, extra field, record count and overlap refusals', async t => {
   const corrupt = await traced(t, build([{ name: 'a', data: 'x', method: 8, raw: Buffer.from([0xff, 0xff]), expanded: 1 }]).bytes);
   assert.equal(corrupt.error.code, 'Z_DATA_ERROR');
   assert.equal(corrupt.events.at(-1), 'close');
-  // Content is proven before extension fields; the central extra is checked before the local one.
   await refused(t, build([{ name: 'a', data: 'abc', crc: 1, extra: extraField(0x0001, 16) }]).bytes, 'ZIP content size/CRC mismatch');
   await refused(t, build([{ name: 'a', data: 'x', extra: extraField(0x0001, 16) }]).bytes, 'Unsupported ZIP extension');
   await refused(t, build([{ name: 'a', data: 'x', extra: extraField(0x7075, 5) }]).bytes, 'Unsupported ZIP extension');

@@ -6,7 +6,6 @@ const { extractArchive } = require('./archive');
 const { cacheDirectory } = require('./cache');
 const { parseSetup, stageReporter } = require('./setup');
 const timing = require('./startup-timing');
-// Stage ownership (this invocation's mkdtemp identity) and cleanup settlement.
 const { createStage, removeStage, settleCleanup, debtReporter } = require('./stage-cleanup');
 const { releaseSpec } = require('./bootstrap/release-pin');
 const { payloadRoot, pinnedDocuments, validatePayload } = require('./bootstrap/payload');
@@ -16,9 +15,6 @@ const { pinRegistration } = require('./bootstrap/baseline');
 const { pinnedTarget, runtimeDirectory } = require('./bootstrap/runtime-select');
 const { ensureBinary, stageRelease, launchNative } = require('./bootstrap/ensure');
 
-// Continue an accepted removal with a private, verified copy of this package's
-// pinned runtime. Nothing is published: no cache, locator, preparation or
-// installation identity is created, and only the original argv runs.
 async function continueAcceptedRemoval(spec, argv, environment, options) {
   const pending = await acceptedRemovalWithoutCapsule(environment, spec.platform);
   if (!pending) return null;
@@ -47,8 +43,6 @@ async function continueAcceptedRemoval(spec, argv, environment, options) {
     }
   }
 }
-// Before the first install, --help/--version answer from this package's pin
-// instead of downloading a runtime; the launcher only ever runs that build.
 async function coldAnswer(argv, spec, runtime, { stdout = process.stdout, stderr = process.stderr }) {
   if (argv.length !== 1 || !['--version', '--help', '-h'].includes(argv[0])) return null;
   try { if (await exists(await pinnedTarget(runtime, spec))) return null; } catch { return null; }
@@ -62,9 +56,6 @@ async function coldAnswer(argv, spec, runtime, { stdout = process.stdout, stderr
   }
   return { code: 0, signal: null };
 }
-// A published image of this exact pin (its pinned documents verify) whose
-// payload validation fails with `error`. It is only read here, never run.
-// Anything else (absent, linked, another pin, another failure) is null.
 async function damagedRuntime(spec, runtime, environment, includePhone, error) {
   try {
     runtime = path.resolve(runtime);
@@ -79,9 +70,6 @@ async function damagedRuntime(spec, runtime, environment, includePhone, error) {
     }
   } catch { return null; }
 }
-// What a command gets when its runtime failed validation with `error`: the
-// pin's own answer, removal through a private verified copy, or the error with
-// the repair commands. Without a diagnosed damaged runtime the error stands.
 async function damagedOutcome(error, argv, spec, damaged, environment, options) {
   if (!damaged) throw error;
   const recovery = require('./damaged-runtime');
@@ -103,10 +91,7 @@ async function main(argv = process.argv.slice(2), options = {}) {
   const manifest = options.manifest || require('../release.json');
   const platform = options.platform || process.platform;
   const environment = { ...(options.environment || process.env) };
-  // Only the package's existing descriptor producer supplies registration input.
-  // The engine validates package membership and tool/file identity before save.
   delete environment.STACKBITE_NPM_REGISTRATION;
-  // Without a verified npm CLI the descriptor is omitted and the native product still runs.
   const { optionalDescriptor, settleWithoutNpm, explicitApply } = require('./uninstall-registration');
   let { npm } = !removing ? await optionalDescriptor(options) : { npm: null };
   let unavailable = null;
@@ -118,9 +103,6 @@ async function main(argv = process.argv.slice(2), options = {}) {
     const includePhone = removing || Boolean(setup) || argv[0] === 'phone';
     const cold = await coldAnswer(argv, spec, runtime, options);
     if (cold) return cold;
-    // First install always verifies everything. Cached TUI/runtime starts defer only
-    // a declared Phone component; explicit phone/setup/removal commands retain the
-    // full pinned check. A core release has no Phone to defer or fetch.
     let installed;
     try { installed = await timing.phase(environment, 'launcher.ensure', () => ensureBinary(spec, { ...options,
       environment, registrationSource,
@@ -134,7 +116,6 @@ async function main(argv = process.argv.slice(2), options = {}) {
       const { resumeWithoutRuntime, registrationOnly } = require('./uninstall-registration');
       const recovered = await resumeWithoutRuntime(argv, environment, launchNative, options);
       if (recovered) return recovered;
-      // Only an absent runtime qualifies; a corrupt or foreign cache stays an error.
       if (error.code === 'STACKBITE_NOT_CACHED' && explicitApply(argv)) {
         const continued = await continueAcceptedRemoval(spec, argv, environment, options);
         if (continued) return continued;
@@ -145,12 +126,10 @@ async function main(argv = process.argv.slice(2), options = {}) {
     }
     if (setup) return { code: 0, signal: null };
     timing.mark(environment, 'launcher.exec');
-    // The bundled runtime owns state discovery and migration for every entrypoint.
     if (removing && explicitApply(argv)) ({ npm, unavailable } = await optionalDescriptor(options));
     const result = await launchNative(installed.executable, argv, { ...environment,
       ...(npm ? { STACKBITE_NPM_REGISTRATION: JSON.stringify(npm) } : {}),
       STACKBITE_HOME: path.resolve(installed.home) }, options);
-    // Native completion stands; a registration it could not remove is named with its next action.
     return settleWithoutNpm(argv, result, unavailable, platform);
   } finally { if (registrationSource) await registrationSource.close(); }
 }

@@ -13,14 +13,12 @@ function secureURL(value) {
   }
   return url;
 }
-// The redirect response is discarded; its bounded location must resolve to an approved origin.
 function redirectTarget(response, redirects, current) {
   const location = response.headers.location;
   response.destroy();
   if (redirects === 5 || typeof location !== 'string' || location.length > 4096) fail('Invalid release redirect');
   return secureURL(new URL(location, current).href);
 }
-// Only an identity-encoded 200 whose declared length (if any) is the pinned size is read.
 function acceptResponse(response, spec) {
   if (response.statusCode !== 200 || (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity')) {
     response.destroy(); fail('Release download was not available');

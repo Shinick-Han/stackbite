@@ -1,7 +1,4 @@
 'use strict';
-// A published runtime of this package's exact pin that fails validation is
-// never run. These entries answer from the pin, name the repair, and remove
-// through a private, verified copy of the pinned runtime.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { inside } = require('./common');
@@ -10,7 +7,6 @@ const HELP = ['--help', '-h'];
 const removal = argv => ['uninstall', 'delete'].includes(argv[0]);
 const done = { code: 1, signal: null };
 
-// Static text plus the pinned version and the validation reason; no paths or state.
 function advice(spec, damaged) {
   return `the installed Stackbite ${spec.version} runtime failed verification (${damaged.reason}) and was not run.\n`
     + 'Repair: run stackbite uninstall --keep-data (data and hooks are kept), then stackbite setup; if removal\n'
@@ -19,8 +15,6 @@ function advice(spec, damaged) {
     + 'Removal downloads a private verified copy of the pinned runtime for that command only.\n';
 }
 
-// --help/--version and uninstall --help answer from the pin. The exit code is
-// 1: the question is answered on stdout, and the installation is not usable.
 function answer(argv, spec, damaged, { stdout = process.stdout, stderr = process.stderr } = {}) {
   const single = argv.length === 1 ? argv[0] : null;
   if (single === '--version') stdout.write(`Stackbite ${spec.version} (${spec.commit})\n`);
@@ -37,16 +31,12 @@ function answer(argv, spec, damaged, { stdout = process.stdout, stderr = process
   return done;
 }
 
-// The validation error, unchanged, followed by the repair and removal commands.
 function explain(error, spec, damaged) {
   error.message = `${error.message}\nStackbite: ${advice(spec, damaged).trimEnd()}`;
   error.code ??= 'STACKBITE_RUNTIME_DAMAGED';
   return error;
 }
 
-// The stage holds the runtime of a helper the engine handed this removal to
-// while the installation's journal names an image inside it. An unreadable
-// journal keeps the stage.
 async function stageNeeded(journal, staging, request) {
   let record;
   try {
@@ -60,11 +50,6 @@ async function stageNeeded(journal, staging, request) {
   return [staging, await fs.realpath(staging)].some(root => inside(root, path.resolve(runtime)));
 }
 
-// Removal and its preview run the original argv in a private, verified copy of
-// this package's pinned runtime. Nothing is published and the damaged image is
-// only read. The engine keeps every identity, ownership and process guard; it
-// alone decides what is removed. `tools` are bootstrap's own stage/launch
-// functions; `tools.diagnose` repeats the diagnosis that selected this entry.
 async function remove(argv, spec, damaged, environment, tools, options = {}) {
   const registrationTools = require('./uninstall-registration');
   const apply = registrationTools.explicitApply(argv);
@@ -72,9 +57,6 @@ async function remove(argv, spec, damaged, environment, tools, options = {}) {
   const stderr = options.stderr || process.stderr;
   stderr.write(`Stackbite: the installed Stackbite ${spec.version} runtime failed verification (${damaged.reason}) and is not run.\n`
     + 'Stackbite: this command uses a private verified copy of the pinned runtime instead.\n');
-  // The stage is this invocation's own (tools.createStage records its identity),
-  // so tools.removeStage may remove it; a failed removal is cleanup debt and
-  // never replaces the outcome of the command.
   const staging = await tools.createStage();
   const outcome = { failed: false, error: undefined };
   let retained = false;

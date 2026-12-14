@@ -1,11 +1,4 @@
 'use strict';
-// Staging ownership and cleanup settlement for the npm bootstrap.
-//
-// A stage is owned only by the invocation that created it: createStage records
-// the identity of its own mkdtemp directory, and removeStage removes nothing
-// whose path, name or identity is not that record. A cleanup failure is debt,
-// never the outcome: settleCleanup keeps the primary error as the thrown error
-// and reports the leftover path separately.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
@@ -25,7 +18,6 @@ function unsafe(message, staging) {
 }
 
 async function removeStage(staging) {
-  // Only this invocation's mkdtemp directory is owned.
   const identity = owned.get(staging);
   if (!identity || path.dirname(staging) !== path.resolve(os.tmpdir()) || !path.basename(staging).startsWith(PREFIX)) {
     throw unsafe('Unsafe staging cleanup path', staging);
@@ -33,18 +25,15 @@ async function removeStage(staging) {
   let info;
   try { info = await fs.lstat(staging, { bigint: true }); }
   catch (error) { if (error.code === 'ENOENT') { owned.delete(staging); return; } throw error; }
-  // A replaced directory or a link at the same name is somebody else's object.
   if (!info.isDirectory() || info.isSymbolicLink() || info.dev !== identity.dev || info.ino !== identity.ino) {
     throw unsafe('Staging directory changed after it was created; it was left in place', staging);
   }
-  // Windows scanners and indexers hold new files briefly; fs.rm retries those.
   await fs.rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   owned.delete(staging);
 }
 
 function stageOwned(staging) { return owned.has(staging); }
 
-// One line per leftover; the path is the user's own temporary or data directory.
 function debtReporter(stderr) {
   return (debt, primaryFailed) => {
     const reason = debt.code || 'error';
@@ -55,9 +44,6 @@ function debtReporter(stderr) {
   };
 }
 
-// Run one cleanup after the guarded work. `primary` is { failed, error } of that
-// work. The cleanup failure is recorded on the primary error (cleanupDebt) and
-// reported; it is thrown only when the work succeeded and `required` is set.
 async function settleCleanup(primary, action, entry, report = () => {}) {
   try { await action(); }
   catch (error) {
@@ -70,10 +56,10 @@ async function settleCleanup(primary, action, entry, report = () => {}) {
         try {
           if (Array.isArray(target.cleanupDebt)) target.cleanupDebt.push(debt);
           else Object.defineProperty(target, 'cleanupDebt', { value: [debt], enumerable: false, writable: true, configurable: true });
-        } catch { /* a frozen primary error still stays the outcome */ }
+        } catch {}
       }
     }
-    try { report(debt, primary.failed); } catch { /* reporting never changes the outcome */ }
+    try { report(debt, primary.failed); } catch {}
     if (!primary.failed && entry.required) throw error;
   }
 }

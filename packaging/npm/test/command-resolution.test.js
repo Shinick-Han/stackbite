@@ -1,6 +1,4 @@
 'use strict';
-// U01: after setup, name the stackbite command PATH resolves when it is not this
-// package's version. Nothing found on PATH is ever written, replaced or run.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -17,7 +15,6 @@ function capture() {
   const lines = [];
   return { stderr: { write(text) { lines.push(text); return true; } }, text: () => lines.join('') };
 }
-// The engine's --managed-launcher answer, and nothing else, may be started.
 function engine(code, calls = []) {
   return (executable, argv, options) => {
     calls.push({ executable, argv, stdio: options.stdio });
@@ -44,8 +41,6 @@ async function image(directory, version, commit, platform) {
   await fs.writeFile(path.join(directory, platform === 'win32' ? 'install.ps1' : 'install.sh'), '# inert installer');
   return directory;
 }
-// A global npm registration of this version, an installed image of it, and an
-// older installation whose launcher directory is first on PATH.
 async function layout(t, platform) {
   const area = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-u01-')));
   t.after(() => fs.rm(area, { recursive: true, force: true }));
@@ -53,15 +48,11 @@ async function layout(t, platform) {
   const prefix = path.join(area, 'npm'), modules = windows ? path.join(prefix, 'node_modules') : path.join(prefix, 'lib', 'node_modules');
   const packageRoot = path.join(modules, 'stackbite'), entry = path.join(packageRoot, 'packaging/npm/bin/stackbite.js');
   await fs.mkdir(path.dirname(entry), { recursive: true });
-  // npm installs a bin entry executable; a POSIX shell (and pathCommands) skips one that is not.
   await fs.writeFile(entry, '// inert npm entry', { mode: 0o755 });
   await fs.writeFile(path.join(packageRoot, 'package.json'), JSON.stringify({ name: 'stackbite', version: VERSION,
     bin: { stackbite: 'packaging/npm/bin/stackbite.js' } }));
   const npmBin = windows ? prefix : path.join(prefix, 'bin');
   await fs.mkdir(npmBin, { recursive: true });
-  // npm's own Windows shim text; elsewhere npm's link to the package entry. A
-  // Windows host without the symlink privilege gets a regular stand-in, which
-  // is (correctly) not this package's command: linked says which one exists.
   const ownFile = path.join(npmBin, windows ? 'stackbite.cmd' : 'stackbite');
   let linked = !windows;
   if (windows) await fs.writeFile(ownFile, '@ECHO off\r\nnode "%~dp0\\node_modules\\stackbite\\packaging\\npm\\bin\\stackbite.js" %*\r\n');
@@ -100,7 +91,6 @@ for (const platform of ['win32', 'linux', 'darwin']) {
     const installer = path.join(c.current, c.windows ? 'install.ps1' : 'install.sh');
     assert.deepEqual(finding.fix, { kind: 'update-launcher', command: c.windows
       ? 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + installer + '"' : "sh '" + installer + "'" });
-    // Ownership came from the verified image's engine, asked about exactly that file.
     assert.deepEqual(calls, [{ executable: path.join(c.current, 'stackbite' + (c.windows ? '.exe' : '')),
       argv: ['--managed-launcher', c.stale], stdio: 'ignore' }]);
     const report = out.text();
@@ -109,7 +99,6 @@ for (const platform of ['win32', 'linux', 'darwin']) {
       'This package: ' + c.ownFile + ' (later on PATH', 'To make that launcher run ' + VERSION + ': ' + finding.fix.command]) {
       assert.ok(report.includes(expected), expected);
     }
-    // Nothing was reconciled by JavaScript: the launcher bytes are untouched.
     assert.equal(await fs.readFile(c.stale, 'utf8'), text);
   });
 
@@ -149,13 +138,10 @@ for (const platform of ['win32', 'linux', 'darwin']) {
 
   test(platform + ': nothing is reported when the shell already runs this version', async t => {
     const c = await layout(t, platform), out = capture();
-    // This package's command is first.
     if (c.windows || c.linked) assert.equal(await reportCommandResolution({ ...c.options(c.npmBin, noSpawn), stderr: out.stderr }), null);
     else t.diagnostic('own POSIX npm link not checked: this Windows host does not permit file symlinks');
-    // A managed launcher of this same release is first (the reconciled state).
     await fs.writeFile(c.stale, launcherText(platform, c.current, c.state), { mode: 0o755 });
     assert.equal(await reportCommandResolution({ ...c.options(c.oldBin, noSpawn), stderr: out.stderr }), null);
-    // No PATH, an empty directory first, and a package that is not a global registration.
     await fs.unlink(c.stale);
     if (c.windows || c.linked) assert.equal(await reportCommandResolution({ ...c.options(c.oldBin, noSpawn), stderr: out.stderr }), null);
     assert.equal(await reportCommandResolution({ ...c.options(c.oldBin, noSpawn), environment: {}, stderr: out.stderr }), null);
@@ -221,7 +207,6 @@ test('setup asks the engine to repair a shadow and reports the remaining command
     cache: path.join(area, 'cache'), stderr: out.stderr, progress() {}, publishImpl: publishFixture,
     environment: { HOME: home, USERPROFILE: home, PATH: [oldBin, path.join(prefix, 'bin')].join(path.delimiter) },
     async downloadImpl(spec, archive) { await fs.writeFile(archive, value.bytes); }, spawnImpl: engine(0, calls) };
-  // First publication, then an already installed setup: both name the PATH command.
   for (const round of [1, 2]) {
     assert.deepEqual(await main(['setup'], options), { code: 0, signal: null }, 'round ' + round);
   }
@@ -236,7 +221,6 @@ test('setup asks the engine to repair a shadow and reports the remaining command
   assert.ok(report.includes('runs version ' + OLD));
   assert.ok(report.includes('(no stackbite command from it is on PATH)'));
   assert.equal(await fs.readFile(stale, 'utf8'), text);
-  // A failing inspection never fails setup.
   assert.deepEqual(await main(['setup'], { ...options, commandCheck: reportCommandResolution,
     spawnImpl() { throw new Error('unexpected'); } }), { code: 0, signal: null });
 });

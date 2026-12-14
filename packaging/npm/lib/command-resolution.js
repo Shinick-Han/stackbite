@@ -1,14 +1,4 @@
 'use strict';
-// Which stackbite command will the user's shell run after this npm package is
-// installed? PATH order decides, and an older launcher earlier on PATH keeps
-// running its own version. This module reads the command PATH picks and can
-// ask the verified engine to repair it. Ownership is established only by the
-// installer grammar AND the verified pinned engine's own --managed-launcher
-// answer; the engine remains the only writer of launchers. Since U01 the
-// engine's npm publication (--record-install TARGET - SOURCE cache) itself
-// points an older managed launcher of the same installation at the published
-// runtime and says so; this check runs after it and reports what is left
-// (a launcher it declined to move, another npm installation, a foreign file).
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -24,7 +14,6 @@ function variable(environment, name, windows) {
   return key === undefined ? '' : String(environment[key]);
 }
 
-// Absolute PATH directories in order, each once.
 function pathDirectories(environment, windows) {
   const seen = new Set(), directories = [];
   for (let entry of variable(environment, 'PATH', windows).split(path.delimiter)) {
@@ -37,15 +26,12 @@ function pathDirectories(environment, windows) {
   }
   return directories;
 }
-// The names a shell tries in one directory: PATHEXT order on Windows (plus the
-// .ps1 that PowerShell also runs), the bare name elsewhere.
 function commandNames(environment, windows) {
   if (!windows) return ['stackbite'];
   const extensions = (variable(environment, 'PATHEXT', true) || '.COM;.EXE;.BAT;.CMD').split(';')
     .map(item => item.trim().toLowerCase()).filter(item => /^\.[a-z0-9]{1,8}$/.test(item));
   return [...new Set([...extensions, '.ps1'])].map(extension => 'stackbite' + extension);
 }
-// The first command file of each PATH directory that has one, in PATH order.
 async function pathCommands(environment, platform) {
   const windows = platform === 'win32', names = commandNames(environment, windows), found = [];
   for (const directory of pathDirectories(environment, windows)) {
@@ -55,7 +41,6 @@ async function pathCommands(environment, platform) {
       try { info = await fs.stat(file); }
       catch (error) { if (SKIPPED.includes(error.code)) continue; throw error; }
       if (!info.isFile()) continue;
-      // A POSIX shell skips a file it may not execute.
       if (!windows && process.platform !== 'win32' && !(info.mode & 0o111)) continue;
       found.push({ directory, file });
       break;
@@ -69,8 +54,6 @@ function shellLiteral(value) {
   const parts = value.slice(1, -1).split("'\\''");
   return parts.some(part => /['\r\n\0]/.test(part)) ? null : parts.join("'");
 }
-// The exact installer grammar (resolver.rs managed_cmd / managed_sh): the image
-// home a managed launcher runs, or null. Grammar alone is not ownership.
 function managedLauncher(text, windows) {
   if (windows) {
     const lines = text.replaceAll('\r\n', '\n').split('\n');
@@ -114,7 +97,6 @@ async function jsonFile(file, limit = 16384) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
   } catch { return null; }
 }
-// The npm package (name stackbite) whose bin entry is file, or null.
 async function packageOf(entry) {
   const normalized = entry.split(path.sep).join('/');
   if (!normalized.endsWith('/' + RELATIVE)) return null;
@@ -128,18 +110,16 @@ async function boundedText(file) {
   return (await fs.readFile(file)).toString('utf8');
 }
 
-// What the PATH command is, from bounded reads only. kind: npm (an npm command
-// of a stackbite package), launcher (installer grammar), unknown.
 async function describeCommand(command, platform) {
   const windows = platform === 'win32';
   let real = null;
-  try { real = await fs.realpath(command.file); } catch { /* described from the name alone */ }
+  try { real = await fs.realpath(command.file); } catch {}
   if (real) {
     const linked = await packageOf(real);
     if (linked) return { kind: 'npm', root: linked.root, version: linked.version, commit: null };
   }
   let text = null;
-  try { text = await boundedText(command.file); } catch { /* unreadable: unknown */ }
+  try { text = await boundedText(command.file); } catch {}
   if (text === null) return { kind: 'unknown', version: null, commit: null };
   if (windows && text.replaceAll('\\', '/').includes('node_modules/stackbite/' + RELATIVE)) {
     const shimmed = await packageOf(path.join(command.directory, 'node_modules', 'stackbite', ...RELATIVE.split('/')));
@@ -153,7 +133,6 @@ async function describeCommand(command, platform) {
     commit: typeof metadata?.commit === 'string' && /^[a-f0-9]{40}$/.test(metadata.commit) ? metadata.commit : null };
 }
 
-// This package's own global npm command, or null when it is not a global registration.
 async function ownCommand(packageRoot, platform) {
   const prefix = await require('./uninstall-registration').registration(packageRoot, platform);
   if (prefix === null) return null;
@@ -164,15 +143,13 @@ async function sameDirectory(a, b, windows) {
   try { return folded(await fs.realpath(a), windows) === folded(await fs.realpath(b), windows); } catch { return false; }
 }
 
-// The verified engine's existing ownership answer (exit 0: the installer may
-// replace this launcher). Read-only; any failure or delay is "not proven".
 function engineProvesManaged(engine, file, environment, spawnImpl = spawn, timeout = 10000) {
   return new Promise(resolve => {
     let done = false, timer = null;
     const finish = value => { if (!done) { done = true; clearTimeout(timer); resolve(value); } };
     try {
       const child = spawnImpl(engine, ['--managed-launcher', file], { env: environment, stdio: 'ignore', shell: false, windowsHide: true });
-      timer = setTimeout(() => { try { child.kill(); } catch { /* already gone */ } finish(false); }, timeout);
+      timer = setTimeout(() => { try { child.kill(); } catch {} finish(false); }, timeout);
       timer.unref?.();
       child.once('error', () => finish(false));
       child.once('exit', (code, signal) => finish(code === 0 && !signal));
@@ -205,7 +182,6 @@ async function profileNeedsRepair(saved, target, spec, environment, root) {
   }
   return false;
 }
-// A path that can be pasted inside the quotes of the suggested command.
 const quotable = (value, windows) => (windows ? !/["%\0\r\n]/.test(value) : !/[\0\r\n]/.test(value));
 const quoted = (value, windows) => (windows ? '"' + value + '"' : "'" + value.replaceAll("'", "'\\''") + "'");
 
@@ -214,8 +190,6 @@ async function installerOf(home, windows) {
   try { const info = await fs.lstat(file); return info.isFile() && !info.isSymbolicLink() ? file : null; } catch { return null; }
 }
 
-// The finding, or null when the shell already runs this package's version (or
-// nothing can be said: no PATH, no command, not a global npm registration).
 async function inspectCommandResolution({ spec, installed, environment = process.env, platform = spec.platform,
   packageRoot = path.resolve(__dirname, '../../..'), spawnImpl = spawn, proofTimeout = 10000 }) {
   const windows = platform === 'win32';
@@ -275,7 +249,6 @@ function describeFinding(finding) {
   return lines.map(line => 'Stackbite: ' + line + '\n').join('');
 }
 
-// A failed inspection or repair never prevents the pinned package from running.
 async function reportCommandResolution(options) {
   try {
     let finding = await inspectCommandResolution(options);

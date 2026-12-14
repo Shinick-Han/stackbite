@@ -1,9 +1,4 @@
 'use strict';
-// Optional bounded launcher phase timing; the same off-by-default JSONL contract as
-// private_pty/startup_timing.py (docs/startup-timing.md). Only fixed phase names,
-// monotonic offsets from Node process start, wall-clock start and ok/raised are
-// written: never arguments, paths, URLs, errors or credentials. Recording failures
-// are ignored and never change verification, refusal or launch.
 const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
@@ -29,9 +24,8 @@ function record(environment, name, started, outcome, ended = performance.now()) 
   try {
     const descriptor = fs.openSync(file, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o600);
     try { fs.writeSync(descriptor, line); } finally { fs.closeSync(descriptor); }
-  } catch { /* advisory only */ }
+  } catch {}
 }
-// Times one awaited step; its result or rejection passes through unchanged.
 async function phase(environment, name, step) {
   const started = performance.now();
   try {
@@ -43,7 +37,6 @@ async function phase(environment, name, step) {
     throw error;
   }
 }
-// A zero-length phase: the moment a step (such as the native exec) begins.
 function mark(environment, name) {
   const now = performance.now();
   record(environment, name, now, 'ok', now);

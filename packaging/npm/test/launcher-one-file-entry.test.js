@@ -1,7 +1,4 @@
 'use strict';
-// A one-file package ships the launcher role once, as the public entry its
-// manifest declares; that declaration is validated even though no legacy
-// `stackbite-launcher[.exe]` pin exists.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');

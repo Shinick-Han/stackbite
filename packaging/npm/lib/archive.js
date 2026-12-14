@@ -12,13 +12,11 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
   for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
   return value >>> 0;
 });
-// CRC-32 of `bytes` continued from the CRC-32 `crc` of the bytes before them (0 at the start).
 function tableCrc32(bytes, crc = 0) {
   crc = ~crc;
   for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
   return ~crc >>> 0;
 }
-// zlib's native routine has the same contract; Node before 20.15/22.2 lacks it and keeps the table loop.
 const crc32 = typeof zlibCrc32 === 'function' ? zlibCrc32 : tableCrc32;
 
 async function readAt(file, offset, length) {
@@ -36,7 +34,6 @@ function validateEntries(entries, root, windows) {
   }
   return entries;
 }
-// Normalizes names in place, then charges root, duplicate (case-folded on Windows) and size checks in member order.
 function memberNames(entries, root, windows) {
   const names = new Map();
   let expanded = 0;
@@ -64,7 +61,6 @@ function checkMemberLink(entry, names, root, windows) {
   const destination = names.get(target);
   if (!target.startsWith(root + '/') || !destination || destination.kind !== 'file') fail('Archive link is escaping, dangling or chained');
 }
-// End of central directory: one disk, no ZIP64 count, directory ending exactly at the EOCD.
 async function zipDirectory(file) {
   const size = (await file.stat()).size;
   const tailStart = Math.max(0, size - 65557);
@@ -91,7 +87,6 @@ function zipDirectoryIdentity({ directory, expanded, compressed, mode, attribute
   const directoryMode = (mode & 0o170000) === 0o040000 || !!(attributes & 16);
   if (directoryMode && !directory) fail('ZIP directory identity mismatch');
 }
-// One central record; the running expansion total is charged before member support checks.
 function zipCentralRecord(central, position, totalExpanded) {
   if (position + 46 > central.length || central.readUInt32LE(position) !== 0x02014b50) fail('Invalid ZIP member');
   const expanded = central.readUInt32LE(position + 24), attributes = central.readUInt32LE(position + 38);
@@ -111,7 +106,6 @@ function zipCentralRecord(central, position, totalExpanded) {
   record.next = position + 46 + record.nameSize + record.extraSize + record.commentSize;
   return record;
 }
-// The local header must repeat the central identity; sizes too unless a data descriptor follows.
 async function zipLocalHeader(file, record, directoryOffset) {
   const { localOffset, flags, method, nameSize, compressed } = record;
   const local = await readAt(file, localOffset, 30);
@@ -134,8 +128,6 @@ function zipDigest(expanded) {
   } });
   return digest;
 }
-// Bound the actual inflated bytes, not only the central-directory claim,
-// before handing the same archive to the native extraction command.
 async function zipContent(archive, { method, compressed, expanded, crc }, dataStart, signal) {
   if (method === 0 && compressed !== expanded) fail('Invalid stored ZIP size');
   const digest = zipDigest(expanded);
@@ -146,8 +138,6 @@ async function zipContent(archive, { method, compressed, expanded, crc }, dataSt
   }
   if (digest.size !== expanded || digest.crc !== crc) fail('ZIP content size/CRC mismatch');
 }
-// Reject Unicode-path/ZIP64 extra fields: native tar must use the same name
-// and sizes checked here, without a second interpretation of this entry.
 function zipExtraFields(extra) {
   for (let at = 0; at < extra.length;) {
     if (at + 4 > extra.length) fail('Invalid ZIP extra field');
@@ -156,7 +146,6 @@ function zipExtraFields(extra) {
     at += 4 + length;
   }
 }
-// Local identity, then content, then both extra fields; returns the member's byte range.
 async function zipMember(file, archive, record, directoryOffset, signal) {
   const local = await zipLocalHeader(file, record, directoryOffset);
   if (!record.directory) await zipContent(archive, record, local.dataStart, signal);
@@ -213,14 +202,12 @@ function paxFields(bytes) {
   }
   return fields;
 }
-// The first zero block ends the archive: at least one more block, then only zero bytes to EOF.
 async function tarTrailer(file, offset, total, pax) {
   if (pax || offset + 512 > total) fail('Truncated TAR trailer');
   for (let at = offset; at < total; at += 65536) {
     if (!(await readAt(file, at, Math.min(65536, total - at))).every(value => value === 0)) fail('Extra TAR payload after trailer');
   }
 }
-// ustar identity, checksum, then size and permission bounds for the member data after offset.
 function tarHeader(header, offset, total) {
   if (header.subarray(257, 263).toString('ascii') !== 'ustar\0') fail('Unsupported TAR header format');
   let checksum = 0;
@@ -232,7 +219,6 @@ function tarHeader(header, offset, total) {
       || tarNumber(header.subarray(100, 108)) & 0o7000) fail('Unsafe TAR size or permissions');
   return { size, kind };
 }
-// A pending PAX record overrides the header name and link target.
 function tarMember(header, kind, size, pax) {
   if (!['\0', '0', '5', '2'].includes(kind) || (kind !== '0' && kind !== '\0' && size)) fail('Unsupported TAR member');
   const prefix = tarText(header.subarray(345, 500));

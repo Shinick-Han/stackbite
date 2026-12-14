@@ -1,7 +1,4 @@
 'use strict';
-// U09: a cleanup failure is debt, never the outcome. The primary
-// download/verify/publish error stays the thrown error, and only a stage this
-// invocation created (same path, name and identity) is ever removed.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -22,7 +19,6 @@ function capture() {
 }
 const isStage = target => path.dirname(String(target)) === path.resolve(os.tmpdir())
   && /^stackbite-npm-[A-Za-z0-9]{6}$/.test(path.basename(String(target)));
-// Fail removal of bootstrap stages only, as a locked or read-only stage does.
 function failStageRemoval(t, code = 'EBUSY') {
   const original = fs.rm, refused = [];
   fs.rm = async (target, ...rest) => {
@@ -58,7 +54,6 @@ test('a failed stage removal never replaces the primary download error', async t
   assert.match(out.text(), /^Stackbite: staging cleanup did not finish \(EBUSY\); left in place: /);
   assert.ok(out.text().includes(debt.path));
   assert.match(out.text(), /separate from the error reported below/);
-  // The stage is still this invocation's: once the fault clears it is removed.
   assert.equal(stageOwned(debt.path), true);
   assert.equal((await fs.lstat(debt.path)).isDirectory(), true);
   injected.restore();
@@ -106,14 +101,12 @@ test('a published and validated runtime is not failed by a stage that cannot be 
 });
 
 test('only the stage this invocation created is removed', async t => {
-  // Same directory and name pattern, but never created by createStage.
   const foreign = await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-npm-'));
   t.after(() => fs.rmdir(foreign).catch(() => {}));
   await assert.rejects(removeStage(foreign), { code: 'STACKBITE_STAGE_NOT_OWNED', message: 'Unsafe staging cleanup path' });
   assert.equal((await fs.lstat(foreign)).isDirectory(), true);
   await assert.rejects(removeStage(path.join(os.tmpdir(), 'elsewhere', 'stackbite-npm-abcdef')), { code: 'STACKBITE_STAGE_NOT_OWNED' });
 
-  // A directory that replaced the owned one at the same path is not the owned object.
   const stage = await createStage(), moved = stage + '.moved';
   t.after(async () => {
     await fs.unlink(path.join(stage, 'not-ours.txt')).catch(() => {});
@@ -126,7 +119,6 @@ test('only the stage this invocation created is removed', async t => {
   await assert.rejects(removeStage(stage), { code: 'STACKBITE_STAGE_NOT_OWNED', message: /changed after it was created/ });
   assert.equal(await fs.readFile(path.join(stage, 'not-ours.txt'), 'utf8'), 'kept');
 
-  // An owned stage that is already gone settles without an error.
   const gone = await createStage();
   await fs.rmdir(gone);
   await removeStage(gone);
@@ -138,7 +130,6 @@ test('an unsettled installation preparation never replaces the primary error', a
   const home = path.join(area, 'home');
   await fs.mkdir(home);
   const environment = { HOME: home, USERPROFILE: home };
-  // settlePreparation asks the registration source; this one cannot answer.
   const registrationSource = { packageRoot: null, async validate() {}, async close() {},
     async absent() { throw Object.assign(new Error('SECONDARY_PREPARATION_FAILURE'), { code: 'EIO' }); } };
   const common = { cache: path.join(area, 'cache'), environment, registrationSource, publishImpl: publishFixture,
@@ -151,7 +142,6 @@ test('an unsettled installation preparation never replaces the primary error', a
     [['installation preparation', 'EIO', 'SECONDARY_PREPARATION_FAILURE']]);
   assert.equal(path.basename(thrown.cleanupDebt[0].path), 'update.lock');
   assert.match(out.text(), /installation preparation cleanup did not finish \(EIO\); left in place: /);
-  // Without a primary failure the preparation refusal still stands, as before.
   const second = path.join(area, 'second');
   await fs.mkdir(second);
   await assert.rejects(prepareBinary(spec, { ...common, cache: path.join(area, 'cache-second'),
@@ -168,10 +158,8 @@ test('settleCleanup keeps any primary outcome and reports each debt', async () =
   await settleCleanup({ failed: true, error }, boom, { kind: 'installation preparation', path: 'b', required: true }, report);
   assert.deepEqual(error.cleanupDebt.map(debt => debt.path), ['a', 'b']);
   assert.equal(Object.keys(error).includes('cleanupDebt'), false);
-  // A primary failure that is not an object, and a reporter that throws, change nothing.
   await settleCleanup({ failed: true, error: 'text' }, boom, { kind: 'staging', path: 'c' }, () => { throw new Error('reporter'); });
   await settleCleanup({ failed: true, error: Object.freeze(new Error('frozen')) }, boom, { kind: 'staging', path: 'd' }, report);
-  // After success: optional cleanup is debt only, required cleanup still throws.
   await settleCleanup({ failed: false }, boom, { kind: 'staging', path: 'e' }, report);
   await assert.rejects(settleCleanup({ failed: false }, boom, { kind: 'installation preparation', path: 'f', required: true }, report), /cleanup/);
   await settleCleanup({ failed: false }, async () => {}, { kind: 'staging', path: 'g' }, report);

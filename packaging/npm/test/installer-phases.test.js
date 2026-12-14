@@ -1,5 +1,4 @@
 'use strict';
-// Characterizes refusal precedence of the installer validation phases with offline fixtures only.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');

@@ -1,18 +1,4 @@
 'use strict';
-// The stored proof of one full validation of a cached payload (UX-070 FS).
-//
-// A warm start hashed every pinned member of the image it runs, on every start.
-// After a full validation the launcher now records what it validated: the
-// release pins, the payload root, and for every file of the walk its name, file
-// identity, size, write time and change time. A later start walks the payload
-// the same way, with every link, boundary, size and member-set check, and skips
-// only the member hashes while that record names exactly the files it finds.
-// Any difference, a missing or foreign record, STACKBITE_PACKAGE_PROOF=verify or
-// =off, setup, removal, first publication and repair all hash every member.
-//
-// The record lives in the installation's existing update directory, which the
-// verified native engine creates privately; this file never creates it, so an
-// installation without one keeps hashing on every start.
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
@@ -22,12 +8,10 @@ const SCHEMA = 'stackbite-npm-payload-proof-v1';
 const DIRECTORY = ['.stackbite-update', 'package-proof'];
 const MAX_RECORD = 4096;
 
-// A directory or record this user owns that no other user may write.
 function owned(info) {
   if (process.platform === 'win32' || typeof process.getuid !== 'function') return true;
   return info.uid === process.getuid() && (info.mode & 0o022) === 0;
 }
-// The existing private store of this installation, or null.
 function store(root) {
   try {
     let directory = root;
@@ -39,14 +23,12 @@ function store(root) {
     return directory;
   } catch { return null; }
 }
-// null: every member is hashed and nothing is recorded.
 function select(environment, root) {
   const mode = environment[ENVIRONMENT];
   if (mode === 'off') return null;
   const directory = store(root);
   return directory ? { store: directory, renew: mode === 'verify', taken: false } : null;
 }
-// What identifies one file of the walk without reading it.
 function stamp(relative, resolved) {
   const info = fs.lstatSync(resolved, { bigint: true });
   return [relative, String(info.dev), String(info.ino), String(info.size), String(info.mtimeNs), String(info.ctimeNs)];
@@ -66,7 +48,6 @@ function holds(proof, root, value) {
     return Object.keys(document).sort().join(',') === 'claim,schema' && document.schema === SCHEMA && document.claim === value;
   } catch { return false; }
 }
-// Best effort: a start that cannot record its proof hashes again next time.
 function keep(proof, root, value) {
   const file = recordPath(proof, root);
   let temporary = null, created = false;
@@ -78,7 +59,7 @@ function keep(proof, root, value) {
     finally { fs.closeSync(fd); }
     fs.renameSync(temporary, file);
   } catch {
-    if (created && temporary) { try { fs.unlinkSync(temporary); } catch { /* ignore */ } }
+    if (created && temporary) { try { fs.unlinkSync(temporary); } catch {} }
   }
 }
 

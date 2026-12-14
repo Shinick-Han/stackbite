@@ -1,13 +1,10 @@
 'use strict';
-// The pinned release identity of this package and its platform asset.
 const crypto = require('node:crypto');
 const { LIMITS, fail } = require('../common');
 const packageVersion = require('../../../../package.json').version;
-// The release trust anchor `stackbite update` also uses: a raw Ed25519 public key. The private key is never in this repository.
 const UPDATE_PUBLIC_KEY = '8910d4d36ae948cbefa74589712333f991aa6292023bc8a3b5f36ab997c00553';
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
-// Only a glibc Linux host (or an injected runtime report) may select the Linux release.
 function checkLinuxRuntime(platform, runtime) {
   if (platform === 'linux' && (process.platform === 'linux' || Object.hasOwn(runtime, 'glibcVersionRuntime'))) {
     const glibc = Object.hasOwn(runtime, 'glibcVersionRuntime')
@@ -25,14 +22,12 @@ function checkReleaseIdentity(manifest) {
   if (manifest.schema !== 1 || manifest.version !== packageVersion || !/^[a-f0-9]{40}$/.test(manifest.commit)
       || manifest.repository !== 'Shinick-Han/stackbite') fail('Invalid pinned Stackbite release identity');
 }
-// The platform entry must name exactly the derived root, asset and GitHub release URL.
 function checkPinnedAsset(spec, manifest, root, asset) {
   if (!spec || spec.root !== root || spec.asset !== asset
       || spec.url !== `https://github.com/${manifest.repository}/releases/download/v${manifest.version}/${asset}`
       || ![spec.sha256, spec.manifestSha256, spec.metadataSha256].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value))
       || !Number.isSafeInteger(spec.size) || spec.size <= 0 || spec.size > LIMITS.download) fail('Invalid pinned release asset');
 }
-// The pin carries the offline stackbite-update-v1 signature over this exact version, commit, platform and archive digest.
 function verifyReleaseSignature(spec, manifest, host, publicKey) {
   const signature = typeof spec.signature === 'string' && /^[A-Za-z0-9+/]{86}==$/.test(spec.signature) ? Buffer.from(spec.signature, 'base64') : null;
   const message = Buffer.from('Stackbite portable update v1\n' + JSON.stringify({ commit: manifest.commit, platform: host,

@@ -31,8 +31,6 @@ async function hashFile(filename, maximum = LIMITS.member) {
   }
   return hash.digest('hex');
 }
-// hashFile for a caller with nothing else on the event loop: the same refusals and digest, read
-// synchronously into one reused buffer. The descriptor that is measured is the one that is hashed.
 const HASH_BUFFER = 1024 * 1024;
 let hashBuffer = null;
 function hashFileSync(filename, maximum = LIMITS.member) {

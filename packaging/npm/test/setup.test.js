@@ -169,7 +169,6 @@ test('check accepts a cache junction, refuses a linked durable runtime, and reje
   const cache = path.join(area, 'cache link with spaces'), runtime = path.join(area, 'runtime link with spaces');
   await fs.mkdir(config.cache); await fs.symlink(config.cache, cache, kind); await fs.symlink(config.runtime, runtime, kind);
   await withoutWrites(() => main(['setup', '--check'], { ...config, cache }));
-  // The durable app root keeps the installation's no-link policy.
   await withoutWrites(() => assert.rejects(main(['setup', '--check'], { ...config, runtime }), /link or non-directory/));
   await fs.writeFile(path.join(config.runtime, name, 'extra'), 'unlisted');
   await withoutWrites(() => assert.rejects(main(['setup', '--check'], config), /disagree with pinned manifest/));
@@ -219,7 +218,6 @@ test('cache defaults are local and existing platform overrides remain honored', 
     path.join(home, 'AppData', 'Local', 'Stackbite', 'cache'));
 });
 
-
 test('setup through selected home and cache aliases preserves managed guards', async t => {
   const area = await owned(t), real = path.join(area, 'real home'), alias = path.join(area, 'home alias with spaces');
   await fs.mkdir(real);
@@ -232,7 +230,6 @@ test('setup through selected home and cache aliases preserves managed guards', a
   const installed = await ensureBinary(releaseSpec(value.manifest, 'linux', 'x64'), config);
   await fs.writeFile(path.join(installed.home, 'runtime', 'owned.txt'), 'tampered');
   await assert.rejects(main(['setup', '--check'], config), /file SHA-256 mismatch/);
-  // A link below the installation root is not the user's layout.
   const managed = path.join(real, 'data', 'stackbite', '.stackbite-update');
   await fs.rm(path.dirname(managed), { recursive: true, force: true });
   await fs.rm(config.runtime, { recursive: true, force: true });
@@ -240,7 +237,6 @@ test('setup through selected home and cache aliases preserves managed guards', a
   await fs.symlink(real, managed, process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(main(['setup'], config), /link or non-directory/);
 });
-
 
 test('aliased home still rejects a replaced installation preparation lock', async t => {
   const area = await owned(t), real = path.join(area, 'real home'), alias = path.join(area, 'home alias with spaces');
@@ -259,8 +255,6 @@ test('aliased home still rejects a replaced installation preparation lock', asyn
   await assert.rejects(fs.lstat(config.cache), { code: 'ENOENT' });
 });
 
-// SL (audit R06): ~/.local itself is the user's link. The default data root
-// below it is resolved once; the managed directory under it stays unlinked.
 test('setup with a linked ~/.local installs at the link target and keeps the link', async t => {
   const area = await owned(t), home = path.join(area, 'home'), target = path.join(area, 'dot local target');
   const kind = process.platform === 'win32' ? 'junction' : 'dir', link = path.join(home, '.local');
@@ -272,7 +266,6 @@ test('setup with a linked ~/.local installs at the link target and keeps the lin
   await main(['setup', '--check'], config);
   assert.equal((await fs.lstat(link)).isSymbolicLink(), true);
   assert.equal((await fs.readdir(config.runtime)).length, 1);
-  // A link below the managed installation directory is still not followed.
   const managed = path.join(target, 'share', 'stackbite', '.stackbite-update');
   await fs.rm(path.dirname(managed), { recursive: true, force: true });
   await fs.rm(config.runtime, { recursive: true, force: true });

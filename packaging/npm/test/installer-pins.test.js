@@ -37,7 +37,6 @@ test('installer branches select exactly the pinned archives for their architectu
     sh = read('install.sh');
     ps = read('install.ps1');
   } else {
-    // Source checkouts carry templates. Exercise the parser with synthetic installers.
     const fields = { VERSION: version, COMMIT: commit };
     const prefixes = { MAC: 'darwin-arm64', MAC_X64: 'darwin-x64', LINUX: 'linux-x64',
       LINUX_ARM64: 'linux-arm64', WIN: 'win32-x64', WIN_ARM64: 'win32-arm64' };

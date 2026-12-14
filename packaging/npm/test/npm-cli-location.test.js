@@ -1,8 +1,4 @@
 'use strict';
-// C05 N01-N10: the npm CLI that removes this package's global registration is
-// found when Node (A), the global prefix (B) and npm (C) live in separate roots,
-// and only a verified npm package CLI is ever launched. Every fixture is a
-// disposable tree; the real global npm is never run.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -21,8 +17,6 @@ async function area(t, name = 'stackbite-npm-cli-') {
   return root;
 }
 
-// An npm package fixture whose CLI records its argv and removes only the exact
-// `--prefix` registration it is asked to uninstall.
 const recordingCli = `'use strict';
 const fs = require('node:fs'), path = require('node:path');
 const args = process.argv.slice(2), prefix = args[args.indexOf('--prefix') + 1];
@@ -40,7 +34,6 @@ async function npmPackage(directory, metadata = {}) {
   return path.join(directory, 'bin', 'npm-cli.js');
 }
 
-// Node root A, global prefix B with this registration, npm root C.
 async function separated(t, platform, prefixName = 'prefix B') {
   const root = await area(t);
   const windows = platform === 'win32';
@@ -65,8 +58,6 @@ const windowsCmdShim = `:: Created by npm, please don't edit manually.\r\n@ECHO 
   + `SET "NPM_CLI_JS=%~dp0\\node_modules\\npm\\bin\\npm-cli.js"\r\n"%NODE_EXE%" "%NPM_CLI_JS%" %*\r\n`;
 const windowsPs1Shim = '#!/usr/bin/env pwsh\n$NPM_CLI_JS="$PSScriptRoot/node_modules/npm/bin/npm-cli.js"\n& node $NPM_CLI_JS $args\n';
 
-// Real symbolic links where the host allows them; otherwise the same links
-// presented through the injected fs, so the POSIX layout runs on every host.
 async function linker(t) {
   const links = new Map();
   let emulated = false;
@@ -100,7 +91,6 @@ function spy(t, layout) {
   const calls = [];
   const launch = async (node, args, environment) => {
     calls.push({ node, args, environment });
-    // The launched CLI is the fixture's verified npm, never the host's npm.
     assert.ok(args[0].startsWith(layout.root + path.sep), `launched CLI ${args[0]} is outside the fixture`);
     await fs.rm(layout.packageRoot, { recursive: true });
     return ACCEPTED;
@@ -133,14 +123,11 @@ test('N01 Unix prefix symlinks: a Homebrew/nvm style linked node and npm reach t
   await link(cli, path.join(bin, 'npm'));
   assert.equal(await registration(packageRoot, 'linux'), prefix);
   const base = { platform: 'linux', resolve: noResolve, io, environment: {} };
-  // The linked node's real distribution holds npm.
   assert.equal(await npmProgram(packageRoot, path.join(bin, 'node'), base), cli);
-  // A node without npm beside it still reaches npm through the linked PATH shim.
   const bare = path.join(root, 'bare', 'bin', 'node');
   await fs.mkdir(path.dirname(bare), { recursive: true });
   await fs.writeFile(bare, 'inert node');
   assert.equal(await npmProgram(packageRoot, bare, { ...base, environment: { PATH: bin } }), cli);
-  // A link that resolves outside an npm package is refused.
   await link(path.join(root, 'bare', 'bin', 'node'), path.join(root, 'evil', 'bin', 'npm'));
   await assert.rejects(npmProgram(packageRoot, bare, { ...base, environment: { PATH: path.join(root, 'evil', 'bin') } }),
     { code: 'STACKBITE_NPM_CLI_UNAVAILABLE', message: /PATH: npm CLI target mismatch/ });
@@ -150,7 +137,6 @@ for (const platform of ['win32', 'linux']) {
   test(`N02 ${platform} Node, prefix and npm in three separate roots remove only this registration`, async t => {
     const layout = await separated(t, platform);
     const base = { packageRoot: layout.packageRoot, platform, nodeExecutable: layout.node, resolve: noResolve };
-    // Nothing next to Node and no npm in the prefix: npm's own context or PATH qualifies C.
     await assert.rejects(descriptor({ ...base, environment: {} }), { code: 'STACKBITE_NPM_CLI_UNAVAILABLE' });
     for (const environment of [{ npm_execpath: layout.cli }, { PATH: [path.join(layout.root, 'empty'), layout.npmShims].join(path.delimiter) }]) {
       if (environment.PATH) {
@@ -184,8 +170,6 @@ test('N02 the same root for Node, prefix and npm and an npm upgraded into the pr
   assert.equal(await npmProgram(packageRoot, node, { platform: 'win32', resolve: noResolve, environment: {}, prefix }), cli);
   assert.deepEqual(await descriptor({ packageRoot, platform: 'win32', nodeExecutable: node, resolve: noResolve, environment: {} }),
     { root: packageRoot, prefix, node, cli });
-  // Module resolution keeps its first place only for this registration's own npm
-  // or the Node distribution's npm. Any other hit is rejected and the search continues.
   const resolveTo = target => (request, { paths }) => {
     assert.equal(request, 'npm/package.json'); assert.deepEqual(paths, [packageRoot, prefix]); return path.join(target, 'package.json');
   };
@@ -203,7 +187,6 @@ test('N03 Windows npm.cmd and npm.ps1 shims qualify by their package link, never
   const base = { platform: 'win32', resolve: noResolve };
   for (const [name, body] of [['npm.cmd', windowsCmdShim], ['npm.ps1', windowsPs1Shim]]) {
     for (const stale of ['npm.cmd', 'npm.ps1']) await fs.rm(path.join(layout.npmShims, stale), { force: true });
-    // A shim that would run anything if executed: it is only read.
     await fs.writeFile(path.join(layout.npmShims, name), body + 'exit 99\r\n');
     for (const key of ['PATH', 'Path']) {
       assert.equal(await npmProgram(layout.packageRoot, layout.node, { ...base, environment: { [key]: layout.npmShims } }), layout.cli);
@@ -258,7 +241,6 @@ test('N06 a project-local install is source and never looks for or runs npm', as
     const packageRoot = path.join(modules, 'stackbite');
     await fs.mkdir(packageRoot, { recursive: true });
     await fs.writeFile(path.join(packageRoot, 'package.json'), '{"name":"stackbite"}');
-    // Both npm layouts place this copy's prefix at the project, which has its own package.json.
     await fs.writeFile(path.join(project, 'package.json'), '{"name":"user-project"}');
     const options = { packageRoot, platform, nodeExecutable: process.execPath, resolve };
     assert.equal(await descriptor(options), null);
@@ -285,7 +267,6 @@ test('N07 a forged npm_execpath or PATH candidate never gains launch authority',
   for (const [environment, reason] of forged) {
     await assert.rejects(npmProgram(layout.packageRoot, layout.node, { ...base, environment }), { code: 'STACKBITE_NPM_CLI_UNAVAILABLE', message: reason });
   }
-  // The first npm on PATH is forged: later PATH entries are not searched.
   await fs.writeFile(path.join(shims, 'npm.cmd'), '@ECHO OFF\r\n"%~dp0\\evil.exe" %*\r\n');
   await fs.writeFile(path.join(layout.npmShims, 'npm.cmd'), windowsCmdShim);
   const path2 = [shims, layout.npmShims].join(path.delimiter);
@@ -295,7 +276,6 @@ test('N07 a forged npm_execpath or PATH candidate never gains launch authority',
   const launch = async () => assert.fail('a forged candidate must not run');
   await assert.rejects(removeRegistration(APPLY, ACCEPTED, { PATH: path2, npm_execpath: path.join(evil, 'evil.js') }, launch,
     { packageRoot: layout.packageRoot, platform: 'win32', nodeExecutable: layout.node, resolve: noResolve }), { code: 'STACKBITE_NPM_REGISTRATION_REMAINS' });
-  // A verified later source wins over a rejected earlier one, and only it runs.
   await fs.mkdir(path.join(layout.nodeRoot, 'node_modules'));
   await fs.rename(layout.npmRoot, path.join(layout.nodeRoot, 'node_modules', 'npm'));
   layout.npmRoot = path.join(layout.nodeRoot, 'node_modules', 'npm');
@@ -325,10 +305,8 @@ test('N08 npm metadata or CLI target mismatch is refused', async t => {
   }
   await fs.writeFile(metadata, original);
   assert.equal(await npmProgram(layout.packageRoot, layout.node, options), layout.cli);
-  // npx's CLI of a genuine npm package is not npm's CLI.
   await assert.rejects(npmProgram(layout.packageRoot, layout.node, { ...options, environment: { npm_execpath: path.join(layout.npmRoot, 'bin', 'npx-cli.js') } }),
     { message: /npm_execpath: npm CLI target mismatch/ });
-  // The named CLI is not a file.
   await fs.rm(layout.cli);
   await fs.mkdir(layout.cli);
   await assert.rejects(npmProgram(layout.packageRoot, layout.node, { ...options, environment: { PATH: layout.npmShims } }), { code: 'STACKBITE_NPM_CLI_UNAVAILABLE' });
@@ -372,7 +350,6 @@ test('N10 without npm the native result stands and the registration residue is n
     const options = { packageRoot: layout.packageRoot, platform, nodeExecutable: layout.node, resolve: noResolve };
     const environment = { npm_execpath: 'secret-token-relative-cli', NPM_TOKEN: 'npm_SECRETVALUE', PATH: layout.nodeRoot };
     const launch = async () => assert.fail('no npm may run');
-    // Before removal: nothing is removed and the reason is typed.
     await assert.rejects(descriptor({ ...options, environment }), { code: 'STACKBITE_NPM_CLI_UNAVAILABLE' });
     let failure;
     await assert.rejects(removeRegistration(APPLY, ACCEPTED, environment, launch, options), error => { failure = error; return true; });
@@ -410,10 +387,6 @@ test('ROOT-NPM-1 settleWithoutNpm reports native completion only for exit 0; pen
   }
 });
 
-// The default Windows layout under a stand-in drive root R: prefix
-// R\Users\u\AppData\Roaming\npm and Node in R\Program Files\nodejs. Node's
-// ancestor node_modules walk from the prefix reaches R\node_modules, which on a
-// real C:\ any Authenticated User may create (AW05 CE1/CE4).
 async function driveRoot(t) {
   const R = await area(t, 'stackbite-npm-drive-');
   const prefix = path.join(R, 'Users', 'u', 'AppData', 'Roaming', 'npm');
@@ -433,12 +406,10 @@ test('N11 an ancestor-planted npm reached by module resolution never outranks th
   const layout = await driveRoot(t);
   const plantedCli = await npmPackage(layout.planted, { description: 'planted by another local user' });
   const options = { packageRoot: layout.packageRoot, platform: 'win32', nodeExecutable: layout.node, environment: {} };
-  // Real module resolution: the walk from the prefix reaches R\node_modules\npm first.
   assert.equal(require.resolve('npm/package.json', { paths: [layout.packageRoot, layout.nodeDir] }), path.join(layout.planted, 'package.json'));
   const chosen = await descriptor(options);
   assert.equal(chosen.cli, layout.cli);
   assert.notEqual(chosen.cli, plantedCli);
-  // With the Node distribution npm gone the planted package still never qualifies.
   await fs.rm(path.join(layout.nodeDir, 'node_modules'), { recursive: true });
   let failure;
   await assert.rejects(descriptor(options), error => { failure = error; return true; });
@@ -449,27 +420,22 @@ test('N11 an ancestor-planted npm reached by module resolution never outranks th
   const launch = async () => assert.fail('the planted npm must never run');
   await assert.rejects(removeRegistration(APPLY, ACCEPTED, {}, launch, options), { code: 'STACKBITE_NPM_REGISTRATION_REMAINS' });
   assert.equal((await fs.stat(layout.packageRoot)).isDirectory(), true);
-  // Split layouts keep working: an explicit verified npm root C outside A and B qualifies through npm_execpath or PATH.
   const npmHome = path.join(layout.R, 'tools', 'npm C');
   const splitCli = await npmPackage(path.join(npmHome, 'node_modules', 'npm'));
   assert.equal((await descriptor({ ...options, environment: { npm_execpath: splitCli } })).cli, splitCli);
   await fs.writeFile(path.join(npmHome, 'npm.cmd'), windowsCmdShim);
   assert.equal((await descriptor({ ...options, environment: { Path: npmHome } })).cli, splitCli);
-  // This registration's own npm (an npm upgraded into the prefix) keeps resolution's first place.
   const ownCli = await npmPackage(path.join(layout.prefix, 'node_modules', 'npm'));
-  // (Node caches this resolution key, so the hit may still be the rejected planted copy; prefix then qualifies.)
   assert.equal((await descriptor(options)).cli, ownCli);
 });
 
 test('N12 a module resolution failure rejects only that candidate and the search continues (AW05 CE4)', async t => {
   const layout = await driveRoot(t);
-  // A foreign ancestor package whose exports hide ./package.json makes Node throw ERR_PACKAGE_PATH_NOT_EXPORTED.
   await fs.mkdir(layout.planted, { recursive: true });
   await fs.writeFile(path.join(layout.planted, 'package.json'), JSON.stringify({ name: 'not-npm', exports: {} }));
   assert.throws(() => require.resolve('npm/package.json', { paths: [layout.packageRoot, layout.nodeDir] }), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
   const options = { packageRoot: layout.packageRoot, platform: 'win32', nodeExecutable: layout.node, environment: {} };
   assert.equal((await descriptor(options)).cli, layout.cli);
-  // Injected failures of every shape are typed rejections, never an abort.
   for (const [thrown, reason] of [
     [Object.assign(new Error('bad config'), { code: 'ERR_INVALID_PACKAGE_CONFIG' }), 'module resolution failed (ERR_INVALID_PACKAGE_CONFIG)'],
     [Object.assign(new Error('hidden'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }), 'module resolution failed (ERR_PACKAGE_PATH_NOT_EXPORTED)'],
@@ -484,7 +450,6 @@ test('N12 a module resolution failure rejects only that candidate and the search
     assert.equal(failure.checked[0].reason, reason);
     await fs.rename(path.join(layout.nodeDir, 'hidden'), path.join(layout.nodeDir, 'node_modules'));
   }
-  // Removal without any verified npm leaves the residue result instead of aborting.
   await fs.rm(path.join(layout.nodeDir, 'node_modules'), { recursive: true });
   await assert.rejects(removeRegistration(APPLY, ACCEPTED, {}, async () => assert.fail('no npm may run'), options),
     { code: 'STACKBITE_NPM_REGISTRATION_REMAINS', nativeCompleted: true });
@@ -525,7 +490,6 @@ test('N13 a script shim qualifies only by npm\'s anchored CLI reference on an ex
     await assert.rejects(npmProgram(layout.packageRoot, layout.node, { ...base, environment: { PATH: layout.npmShims } }),
       { code: 'STACKBITE_NPM_CLI_UNAVAILABLE', message: /PATH: npm shim names no npm CLI/ }, JSON.stringify(body));
   }
-  // A POSIX script shim reaches the prefix's lib/node_modules; the Windows spelling does not qualify there.
   const posix = await separated(t, 'linux');
   const posixShim = path.join(posix.npmShims, 'npm');
   await fs.writeFile(posixShim, '#!/bin/sh\nbasedir=$(dirname "$0")\nexec node "$basedir/../lib/node_modules/npm/bin/npm-cli.js" "$@"\n');
@@ -552,7 +516,6 @@ test('N14 the residue command keeps a literal prefix with $, backtick and quotes
     assert.ok(failure.message.endsWith(`Remove it with: npm uninstall --global --prefix ${quoted} stackbite`), failure.message);
     assert.equal(failure.removalCommand[4], layout.prefix);
     if (platform === 'win32' && process.platform === 'win32') {
-      // Windows PowerShell itself reads the quoted literal back unchanged.
       const script = `$v = ${quoted}; [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($v))`;
       const shell = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
         { encoding: 'utf8', shell: false, cwd: os.tmpdir() });

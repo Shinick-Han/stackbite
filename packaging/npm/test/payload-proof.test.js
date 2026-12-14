@@ -1,7 +1,4 @@
 'use strict';
-// UX-070 FS: a warm start takes the stored proof of an earlier full validation
-// of the exact files it runs, and hashes every member again whenever the record,
-// a file, the pins or the request say otherwise.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -9,7 +6,6 @@ const path = require('node:path');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
 
-// Count hashes before bootstrap binds the helpers.
 const common = require('../lib/common');
 const hashed = [];
 const originalHash = common.hashFile, originalHashSync = common.hashFileSync;
@@ -38,11 +34,9 @@ async function area(t, { store = true } = {}) {
       process.nextTick(() => child.emit('exit', 0, null));
       return child;
     } });
-  // First publication: download, extraction and two full validations.
   assert.deepEqual(await main(['--status'], { ...options(), publishImpl: publishFixture }), { code: 0, signal: null });
   const [name] = await fs.readdir(path.join(root, 'app'));
   const home = await fs.realpath(path.join(root, 'app', name));
-  // The verified native engine creates the update directory; the fixture stands in for it.
   const proofs = path.join(root, '.stackbite-update', 'package-proof');
   if (store) await fs.mkdir(proofs, { recursive: true, mode: 0o700 });
   const pinned = Object.keys(value.files).filter(file => !['SHA256SUMS.json', 'SHA256SUMS'].includes(file)).length;
@@ -104,20 +98,17 @@ test('a rewritten, replaced, added or removed file is found by a full validation
   assert.deepEqual(await c.run(), { result: ok, hashed: 0 });
   const member = path.join(c.home, 'runtime', 'build-info.json'), bytes = await fs.readFile(member);
 
-  // The same bytes written again: validated in full once, then recorded again.
   await new Promise(resolve => setTimeout(resolve, 20));
   await fs.writeFile(member, bytes);
   assert.deepEqual(await c.run(), { result: ok, hashed: c.pinned });
   assert.deepEqual(await c.run(), { result: ok, hashed: 0 });
 
-  // The same bytes in another file under the same name.
   await fs.writeFile(member + '.next', bytes);
   await fs.rm(member);
   await fs.rename(member + '.next', member);
   assert.deepEqual(await c.run(), { result: ok, hashed: c.pinned });
   assert.deepEqual(await c.run(), { result: ok, hashed: 0 });
 
-  // Same-size other bytes with the write time put back: refused, and never recorded.
   const before = await fs.stat(c.value.image ? path.join(c.home, c.value.image) : member);
   const target = c.value.image ? path.join(c.home, c.value.image) : member;
   const original = await fs.readFile(target), changed = Buffer.from(original);
@@ -133,7 +124,6 @@ test('a rewritten, replaced, added or removed file is found by a full validation
   assert.deepEqual(await c.run(), { result: ok, hashed: c.pinned });
   assert.deepEqual(await c.run(), { result: ok, hashed: 0 });
 
-  // An undeclared file is refused by the walk itself, with or without a record.
   await fs.writeFile(path.join(c.home, 'extra.bin'), 'x');
   assert.notDeepEqual((await c.run()).result, ok);
   await fs.rm(path.join(c.home, 'extra.bin'));

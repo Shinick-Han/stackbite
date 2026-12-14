@@ -1,6 +1,4 @@
 'use strict';
-// Optional launcher phase timing over disposable fixtures and an inert child only:
-// no release download, native binary, backend, provider or installed state.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -68,7 +66,6 @@ test('enabled timing records the full verification then the exec mark, without a
   assert.ok(lines[1].start_ms >= lines[0].start_ms + lines[0].ms);
   const text = await fs.readFile(file, 'ascii');
   for (const forbidden of ['secret-argument', area, 'cache', value.root, 'v1-']) assert.ok(!text.includes(forbidden));
-  // The native child inherits the variable so its own phases line up by wall_ms.
   assert.equal(calls[0].options.env[timing.ENVIRONMENT], file);
 });
 

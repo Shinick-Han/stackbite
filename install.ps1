@@ -22,7 +22,6 @@ if (-not $url) { throw 'This installer has no reviewed release pin for this arch
 if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $commit -notmatch '^[0-9a-fA-F]{40}$' -or
     $root -notmatch '^[a-zA-Z0-9._-]+$') { throw 'Invalid bootstrap release identity' }
 
-# An unpredictable, access-restricted directory belongs to this invocation only.
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('stackbite-bootstrap-' + [Guid]::NewGuid().ToString('N'))
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $acl = New-Object Security.AccessControl.DirectorySecurity
@@ -85,8 +84,6 @@ try {
     $metadata = Get-Content -LiteralPath (Join-Path $bootstrapBundle 'portable.json') -Raw | ConvertFrom-Json
     if ($metadata.version -cne $version -or $metadata.commit -cne $commit) { throw 'Archive release identity mismatch' }
     $installer = Get-Content -LiteralPath (Join-Path $bootstrapBundle 'install.ps1') -Raw
-    # The verified frozen installer uses PSScriptRoot once. Supply the verified
-    # extraction directory when compiling it as a scriptblock in this process.
     if (([regex]::Matches($installer, '\$PSScriptRoot\b')).Count -ne 1) { throw 'Unexpected installer context' }
     $installer = $installer.Replace('$PSScriptRoot', '$bootstrapBundle')
     Write-Host 'Installing verified release...'

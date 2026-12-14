@@ -1,5 +1,4 @@
 'use strict';
-// The installation baseline held across staging, and the preparation control file.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
@@ -71,8 +70,6 @@ async function assertBaseline(environment, platform, locator = null) {
   if (expected.root !== root || expected.incarnation !== current) fail('Installation changed while staging');
   if (current === null) await assertLegacyBaseline(expected, platform, environment);
 }
-// Python-origin restrictions retain FILE_ID_INFO's full volume serial;
-// libuv reports its 32-bit component. The engine still checks the full pin.
 function libuvIdentity(platform, actual, identity) {
   return platform === 'win32' && actual && identity ? { ...identity, device: (BigInt(identity.device) & 0xffffffffn).toString() } : identity;
 }
@@ -83,12 +80,10 @@ async function assertPreparationBaseline(expected, root, platform, environment) 
   const actual = await baselinePin(file, environment, platform);
   if (JSON.stringify(actual) !== JSON.stringify(libuvIdentity(platform, actual, pin.identity))) fail('Installation changed while staging');
 }
-// The first present locator's incarnation; null for a legacy or absent locator.
 async function locatorInstallationId(root, locator = null) {
   const value = await (locator ? locator() : firstLocator(root));
   return value === undefined ? null : value.installation_id ?? null;
 }
-// The first present locator's parsed value, unchecked; undefined when none is present.
 async function firstLocator(root) {
   for (const name of ['default-install.json', 'install.json']) {
     const file = path.join(root, name);
@@ -97,7 +92,6 @@ async function firstLocator(root) {
   }
   return undefined;
 }
-// One firstLocator read of `root`, shared by the checks of one decision.
 function onceLocator(root) {
   let read = null;
   return () => (read ??= firstLocator(root));
@@ -140,8 +134,6 @@ async function pinRegistration(npm, options) {
 
 async function settlePreparation(preparation, environment, platform, source) {
   try {
-    // Only the failed publisher's newly created object is ours. A replacement
-    // registration, locator, payload, control inode or foreign file survives.
     if (!preparation.created || !source || !await source.absent()
         || await captureBaseline(environment, platform, preparation.target)) return;
     for (const [directory, pin] of preparation.directories) {
@@ -155,7 +147,6 @@ async function settlePreparation(preparation, environment, platform, source) {
     if (!held.isFile() || held.nlink !== 1n || held.size > 1n) return;
     const bytes = Buffer.alloc(2);
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
-    // Windows' existing Python byte-range gate initializes this SAME inode.
     if (BigInt(bytesRead) !== held.size || bytesRead === 1 && bytes[0] !== 0x30) return;
     await fs.unlink(file);
     for (const [directory, pin] of preparation.directories) {
@@ -169,12 +160,10 @@ async function settlePreparation(preparation, environment, platform, source) {
   } finally { await preparation.handle.close(); }
 }
 
-// Identities of the candidates that this mkdir created (the first created directory and below).
 async function createdDirectories(firstCreated, candidates) {
   const directories = [];
   if (firstCreated) {
     for (const selected of candidates) {
-      // libuv may return a Windows namespace spelling for the first directory.
       const createdName = path.toNamespacedPath(firstCreated), selectedName = path.toNamespacedPath(selected);
       if (selectedName === createdName || selectedName.startsWith(createdName + path.sep)) {
         directories.push([selected, await fs.lstat(selected, { bigint: true })]);
@@ -183,7 +172,6 @@ async function createdDirectories(firstCreated, candidates) {
   }
   return directories;
 }
-// Creates the control file, or opens the existing one; `created` marks ours.
 async function openPreparationFile(file) {
   const constants = require('node:fs').constants;
   try {
@@ -200,14 +188,9 @@ async function reservePreparation(environment, platform, target, source) {
     environment.STACKBITE_INSTALL_BASELINE = JSON.stringify(baseline);
     return null;
   }
-  // First use has no locator to pin. Hold the existing installation control
-  // file open across staging, with libuv's Windows delete sharing. This reserves
-  // object identity only; the bundled engine still takes the kernel gates.
   const root = installationRoot(environment, platform), directory = path.join(root, '.stackbite-update');
   await admitPublication(environment, platform);
   await selectedDirectory(directory, environment, platform);
-  // The directories are made where the root really is: a linked root's target
-  // may not exist yet, and what this run created is settled by those names.
   const reached = await reachedDirectory(directory, environment, platform);
   for (const start of new Set([root, path.dirname(reached)])) {
     for (let parent = start; ; parent = path.dirname(parent)) {
@@ -219,10 +202,6 @@ async function reservePreparation(environment, platform, target, source) {
   const firstCreated = await fs.mkdir(reached, { recursive: true, mode: 0o700 });
   await selectedDirectory(directory, environment, platform);
   const directories = await createdDirectories(firstCreated, [reached, path.dirname(reached)]);
-  // The control file is opened, pinned and later removed in the directory
-  // that was just verified. The baseline keeps the name as this package and
-  // the engine spell it, and assertBaseline reads it through that name again,
-  // so a layout link that is retargeted while staging is a changed installation.
   const file = path.join(reached, 'update.lock');
   const { handle, created } = await openPreparationFile(file);
   let preparation;
@@ -238,7 +217,6 @@ async function reservePreparation(environment, platform, target, source) {
     await assertBaseline(environment, platform);
     return preparation;
   } catch (error) {
-    // The refusal stays the outcome; a control file that could not be settled is debt.
     await settleCleanup({ failed: true, error }, () => preparation
       ? settlePreparation(preparation, environment, platform, source) : handle.close(),
     { kind: 'installation preparation', path: file }, debtReporter(process.stderr));

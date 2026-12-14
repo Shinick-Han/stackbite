@@ -1,5 +1,4 @@
 'use strict';
-// Let npm remove only this exact global registration. Never delete a shared prefix.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -17,7 +16,6 @@ async function registration(packageRoot, platform = process.platform) {
   if (!packageInfo.isFile() || packageInfo.isSymbolicLink() || packageInfo.nlink !== 1) throw new Error('Linked npm package registration preserved');
   const metadata = JSON.parse(await fs.readFile(packageFile, 'utf8'));
   if (metadata.name !== 'stackbite') throw new Error('Foreign npm package registration preserved');
-  // npx owns its own cache, which is not a global registration.
   const prefix = globalPrefix(modules, platform);
   if (prefix === null || await projectLocal(prefix)) return null;
   return prefix;
@@ -36,7 +34,6 @@ function globalPrefix(modules, platform) {
 }
 
 async function projectLocal(prefix) {
-  // A project-local node_modules tree is source, even when its package name matches.
   for (const name of ['package.json', '.git']) {
     try { await fs.lstat(path.join(prefix, name)); return true; }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -44,13 +41,6 @@ async function projectLocal(prefix) {
   return false;
 }
 
-// The npm CLI that the current Node runs. Node, the global prefix and npm can
-// live in three separate roots. A candidate comes from, in order: module
-// resolution from the package and Node, the registration prefix, npm's own
-// npm_execpath, the Node distribution layout and the first npm shim on PATH.
-// No string qualifies by itself: the candidate must be the real
-// bin/npm-cli.js that a real npm package's metadata names as its `npm` bin.
-// Shims are read, never run. Throws STACKBITE_NPM_CLI_UNAVAILABLE.
 async function npmProgram(packageRoot, nodeExecutable, options = {}) {
   const { cli, checked } = await locateNpm(packageRoot, nodeExecutable, options);
   if (cli) return cli;
@@ -79,16 +69,12 @@ async function locateNpm(packageRoot, nodeExecutable, options = {}) {
   const candidates = [
     ['resolve', async () => {
       let metadata;
-      // Node's ancestor node_modules walk can reach a directory that another
-      // local user may create (C:\node_modules). Any resolution failure,
-      // including a foreign package's exports, rejects only this candidate.
       try { metadata = resolve('npm/package.json', { paths: [packageRoot, path.dirname(nodeExecutable)] }); }
       catch (error) {
         if (error.code === 'MODULE_NOT_FOUND') return null;
         throw npmRejected(`module resolution failed (${typeof error.code === 'string' ? error.code : 'error'})`);
       }
       if (typeof metadata !== 'string' || !path.isAbsolute(metadata)) throw npmRejected('module resolution failed (path)');
-      // Only this registration's own npm or the running Node distribution's npm qualifies here.
       const found = await io.realpath(path.dirname(metadata));
       const allowed = [];
       for (const expected of [() => prefixRoot, nodeRoot]) {
@@ -125,7 +111,6 @@ function npmRejected(reason) {
   return error;
 }
 
-// The real bin/npm-cli.js of the npm package at `directory`.
 async function verifiedNpmRoot(directory, io) {
   const root = await io.realpath(directory);
   const metadataFile = path.join(root, 'package.json');
@@ -143,7 +128,6 @@ async function verifiedNpmRoot(directory, io) {
   return cli;
 }
 
-// An absolute CLI path (or link to it) accepted only as its npm package's own CLI.
 async function verifiedNpmCli(file, io) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || /[\0\r\n]/.test(file)) throw npmRejected('npm CLI path is not absolute');
   const real = await io.realpath(file);
@@ -152,12 +136,6 @@ async function verifiedNpmCli(file, io) {
   return real;
 }
 
-// The CLI reference that npm's own generated shims (Node's npm.cmd/npm.ps1/npm
-// and cmd-shim) spell, anchored to the shim's own directory: %~dp0 or %dp0% in
-// npm.cmd, $PSScriptRoot or $basedir in npm.ps1, $basedir in an sh shim (Node's
-// Windows sh shim spells its own directory $CLI_BASEDIR). POSIX script shims
-// reach the prefix's lib/node_modules. Matched on one executable line only;
-// nothing is parsed or run. A comment naming the path does not count.
 const SHIM_ANCHORS = { 'npm.cmd': ['%~dp0', '%dp0%'], 'npm.ps1': ['$PSScriptRoot', '$basedir', '${basedir}'], npm: ['$basedir', '${basedir}'] };
 
 function anchoredShim(name, body, windows) {
@@ -166,8 +144,6 @@ function anchoredShim(name, body, windows) {
   return body.split(/\r?\n/).some(line => {
     const text = line.trim();
     if (/^(?:#|::|rem(?:\s|$))/i.test(text)) return false;
-    // The anchor starts a path token and is followed by its separator (%~dp0
-    // already ends in one), exactly the CLI path and the token's end.
     return anchors.some(anchor => {
       for (let at = text.indexOf(anchor); at !== -1; at = text.indexOf(anchor, at + 1)) {
         if (at > 0 && !/["'=\s]/.test(text[at - 1])) continue;
@@ -181,9 +157,6 @@ function anchoredShim(name, body, windows) {
   });
 }
 
-// Only the first PATH directory that holds an npm command is examined, as the
-// shell would pick it. A link must reach the npm CLI; a script shim must hold
-// npm's anchored CLI reference and that package must sit where npm puts it.
 async function pathShim(environment, windows, io) {
   const key = Object.keys(environment).find(name => (windows ? name.toUpperCase() === 'PATH' : name === 'PATH'));
   const names = windows ? ['npm.cmd', 'npm.ps1', 'npm'] : ['npm'];
@@ -234,14 +207,10 @@ async function removeRegistration(argv, result, environment, launch, options = {
       if (info.dev === item.info.dev && info.ino === item.info.ino) await fs.unlink(item.path);
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  // npm can fail after removing its last owned file. Physical absence settles it.
   void removed;
   return result;
 }
 
-// Native removal completed and nothing of the npm command was touched: the
-// registration stays an ordinary, removable npm package. The next action names
-// the literal prefix, quoted for PowerShell on Windows and for a POSIX shell.
 function registrationRemains(prefix, unavailable, platform) {
   const quoted = platform === 'win32' ? `'${prefix.replace(/['‘’‚‛]/g, quote => quote + quote)}'`
     : `'${prefix.replaceAll("'", "'\\''")}'`;
@@ -280,7 +249,6 @@ async function captureCommand(root, prefix, platform, node, cli, recoveryOptions
   return { root, info: await fs.lstat(root), prefix, prefixInfo: await fs.lstat(prefix), shims, files };
 }
 
-// The file's current identity (undefined when absent) with the bytes to restore.
 async function captureFile(file, data) {
   await commandParent(file);
   let info;
@@ -289,7 +257,6 @@ async function captureFile(file, data) {
   return { path: file, info, data };
 }
 
-// An absent shim is null. A present one must link or point to this package's entry.
 async function captureShim(shim, entry, relative) {
   await commandParent(shim);
   let info;
@@ -304,8 +271,6 @@ async function captureShim(shim, entry, relative) {
   return { path: shim, info, data };
 }
 
-// Only the current global package's exact POSIX npm link is not a native
-// launcher. Regular files remain legacy candidates, even at this same name.
 async function ownCommandLink(file, packageRoot, platform) {
   if (platform === 'win32') return false;
   const prefix = await registration(packageRoot, platform);
@@ -317,9 +282,6 @@ async function ownCommandLink(file, packageRoot, platform) {
   if (!metadata.bin || Object.keys(metadata.bin).length !== 1 || metadata.bin.stackbite !== relative) return false;
   const entry = path.join(packageRoot, relative);
   const target = await fs.readlink(file);
-  // Do not collapse target components: POSIX follows redirect/.. before
-  // applying the parent hop. Only npm's direct relative or absolute spelling
-  // uses exclusively the command/package parents verified below.
   if (target !== path.relative(path.dirname(file), entry) && target !== entry) return false;
   await commandParent(entry);
   const info = await fs.lstat(entry);
@@ -330,7 +292,6 @@ async function ownCommandLink(file, packageRoot, platform) {
     && after.isSymbolicLink() && after.nlink === 1;
 }
 
-// The bootstrap.js replacement that lets the original bin finish registration-only removal.
 function recoveryModule(root, platform, node, cli, recoveryOptions) {
   const options = JSON.stringify({ packageRoot: root, platform, nodeExecutable: node, npmCli: cli,
     installRoot: recoveryOptions.installRoot, cache: recoveryOptions.cache });
@@ -352,7 +313,6 @@ async function restoreCommand(backup) {
   }
 }
 
-// A present item is still the captured object; a file is still unlinked.
 async function assertRestorable(item) {
   await commandParent(item.path);
   try {
@@ -363,8 +323,6 @@ async function assertRestorable(item) {
 }
 
 async function restoreFile(item) {
-  // An npm partial uninstall can leave this original bin read/share-only.
-  // Its existing require('../lib/bootstrap') reaches the small recovery module.
   try { if ((await fs.readFile(item.path)).equals(item.data)) return; }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   await fs.mkdir(path.dirname(item.path), { recursive: true });
@@ -399,7 +357,6 @@ async function descriptor(options = {}) {
   if (!cli) {
     try { cli = await npmProgram(root, node, { ...options, prefix }); }
     catch (error) {
-      // The caller may omit the descriptor and name this registration as residue.
       if (error.code === 'STACKBITE_NPM_CLI_UNAVAILABLE') Object.assign(error, { registrationRoot: root, registrationPrefix: prefix });
       throw error;
     }
@@ -407,19 +364,11 @@ async function descriptor(options = {}) {
   return { root, prefix, node: await fs.realpath(node), cli: await fs.realpath(cli) };
 }
 
-// A descriptor, or null with the reason when no verified npm CLI exists. The
-// native product still runs without STACKBITE_NPM_REGISTRATION; the npm
-// package is then never removed by it. Every other refusal stays an error.
 async function optionalDescriptor(options = {}) {
   try { return { npm: await descriptor(options), unavailable: null }; }
   catch (error) { if (error.code !== 'STACKBITE_NPM_CLI_UNAVAILABLE') throw error; return { npm: null, unavailable: error }; }
 }
 
-// After a native removal that ran without a descriptor: only a finished native
-// removal (exit 0) whose npm registration still physically exists is reported
-// as completed native removal plus registration residue with its next action.
-// Exit 2 is the native engine's pending answer, never completion: it stands as
-// is, like a refusal or a signal, and claims nothing about npm.
 async function settleWithoutNpm(argv, result, unavailable, platform = process.platform) {
   if (!unavailable || !acceptedRemoval(argv, result) || result.code !== 0) return result;
   try { await fs.lstat(unavailable.registrationRoot); }
@@ -439,7 +388,6 @@ function windowsCleanupCommand(helper, pin) {
 
 const sameIdentity = (a, b) => a.dev === b.dev && a.ino === b.ino;
 
-// The user's home and the data directory that holds the canonical installation root.
 function productData(environment, platform) {
   const home = (platform === 'win32' ? environment.USERPROFILE || environment.HOME : environment.HOME) || require('node:os').homedir();
   const data = platform === 'win32' ? environment.LOCALAPPDATA || home
@@ -447,14 +395,10 @@ function productData(environment, platform) {
   return { home, data };
 }
 
-// Every location an installed native product could occupy. Registration-only
-// removal is allowed only when all of them are absent or empty directory shells.
 function nativeLocations(environment, platform, prefix, options) {
   const { home, data } = productData(environment, platform);
   const canonical = path.join(data, platform === 'win32' ? 'Stackbite' : 'stackbite');
   const root = options.installRoot || canonical;
-  // Keep this recovery module standalone after npm removes the other modules.
-  // This is cache.js's npm namespace, not Python's locator/control fallback.
   const npmData = environment.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
   const roots = [root,
     ...(platform === 'win32' ? [path.join(npmData, 'Stackbite')] : [
@@ -470,7 +414,6 @@ function nativeLocations(environment, platform, prefix, options) {
   return { root, canonical, roots: [...new Set(roots)] };
 }
 
-// True when `start` and each ancestor is a real, unlinked directory outside a Git checkout.
 async function plainDirectoryChain(start) {
   for (let parent = start; ; parent = path.dirname(parent)) {
     const info = await fs.lstat(parent);
@@ -489,9 +432,6 @@ async function ancestorsAreDirectories(location) {
   }
 }
 
-// A first-ever publisher pins this existing control object across download.
-// Unlinking its verified name invalidates that publisher; this FD is no mutex.
-// Returns null when there is no preparation, false when it is not ours to remove.
 async function openPreparation(root, canonical) {
   const directory = path.join(root, '.stackbite-update'), file = path.join(directory, 'update.lock');
   let info;
@@ -513,7 +453,6 @@ async function openPreparation(root, canonical) {
   } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 
-// The held lock is still the same single-link file holding nothing or the byte '0'.
 async function preparationCurrent(preparation) {
   const held = await preparation.handle.stat({ bigint: true });
   const current = await fs.lstat(preparation.file, { bigint: true });
@@ -539,8 +478,6 @@ async function preparationUnchanged(preparation) {
   return preparationCurrent(preparation);
 }
 
-// Directory shells left by a completed physical tail contain no artifacts.
-// The pinned canonical preparation is the only permitted file.
 async function emptyLocation(location, preparation) {
   try {
     const info = await fs.lstat(location);
@@ -584,24 +521,15 @@ async function registrationOnly(argv, environment, launch, options = {}) {
   } finally { if (preparation) await preparation.handle.close(); }
 }
 
-// Recovery never installs/downloads another runtime. Only the accepted journal's
-// exact capsule can continue a partially removed product.
 async function resumeWithoutRuntime(argv, environment, launch, options = {}) {
   if (!explicitApply(argv)) return null;
   const platform = options.platform || process.platform;
-  // The engine wrote the journal, its installation identity and its capsule
-  // pins under the real path of this root. A root reached through the user's
-  // own link (a linked HOME or XDG directory) is read there, so those recorded
-  // paths are compared with the files that are actually opened and run. A
-  // link the engine would not follow stays as given and is refused below.
   const root = await realRoot(options.installRoot || path.join(productData(environment, platform).data, platform === 'win32' ? 'Stackbite' : 'stackbite'));
   const journal = path.join(root, '.stackbite-uninstall.json');
   const record = await readRemovalJournal(journal);
   if (record === undefined) return null;
   if (record.schema !== 'stackbite.uninstall.v1' || !record.accepted || !processesDone(record)
       || record.install_identity?.root !== root) return null;
-  // The capsule takes the existing installation/removal locks and owns all
-  // journal mutation, including npm settlement. This reader never rewrites it.
   const recovery = recoveryCommand(record, journal, platform);
   if (recovery === null) return null;
   const { selected, helper, pin } = recovery;
@@ -618,9 +546,6 @@ async function realRoot(root) {
   catch (error) { if (error.code !== 'STACKBITE_LINK_REFUSED') throw error; return root; }
 }
 
-// Uninstall recovery also runs this file by itself after npm has removed its siblings.
-// Windows PowerShell reads the owner of each junction itself and the directory holding it.
-// The token user and system SIDs match private-files/src/layout_link.rs.
 const OTHER_OWNER = 'the link is owned by another user';
 const SHARED_HOLDER = 'the directory holding the link can be rewritten by another user';
 const SYSTEM = 'S-1-5-18', ADMINISTRATORS = 'S-1-5-32-544';
@@ -628,9 +553,6 @@ const TRUSTED_INSTALLER = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2
 const PATHS = 'STACKBITE_LAYOUT_LINK_PATHS';
 const SID = /^S-1-\d+(?:-\d+)+$/;
 
-// One line for the token user, then one per path; '-' where the read failed.
-// Pure .NET static/constructor calls only (no cmdlets like New-Object) so
-// Windows PowerShell 5.1 never triggers module auto-loading (~18s on ARM64).
 const SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   "$PSModuleAutoLoadingPreference = 'None'",
@@ -644,18 +566,14 @@ function variable(environment, name) {
   return key === undefined ? undefined : environment[key];
 }
 
-// { user, owners }: the SID of this process's user and of each path's owner,
-// null where it could not be read. Rejects when nothing could be read at all.
 function readWindowsOwners(paths, { environment = process.env, timeout = 20000 } = {}) {
   return new Promise((resolve, reject) => {
-    // '|' cannot be part of a Windows file name; it separates the operands.
     if (!paths.every(item => typeof item === 'string' && path.win32.isAbsolute(item) && !/[|\0\r\n]/.test(item))) {
       throw new Error('owner read needs absolute Windows paths');
     }
     const system = variable(environment, 'SystemRoot') || variable(environment, 'windir');
     if (!system || !path.win32.isAbsolute(system)) throw new Error('SystemRoot is not set');
     const child = { [PATHS]: paths.join('|') };
-    // A PSModulePath of another PowerShell edition breaks this one's start-up.
     for (const [name, value] of Object.entries(environment)) {
       if (![PATHS.toLowerCase(), 'psmodulepath'].includes(name.toLowerCase())) child[name] = value;
     }
@@ -665,9 +583,6 @@ function readWindowsOwners(paths, { environment = process.env, timeout = 20000 }
     const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', SCRIPT];
     let nulIn, nulErr, proc;
     try {
-      // Match Rust's Stdio::null() with real NUL handles instead of libuv's
-      // 'ignore' (INVALID_HANDLE_VALUE), which hangs Windows PowerShell 5.1 on
-      // Windows 11 ARM64.
       nulIn = fsSync.openSync(devNull, 'r');
       nulErr = fsSync.openSync(devNull, 'w');
       proc = require('node:child_process').spawn(shell, args, {
@@ -717,10 +632,6 @@ function readWindowsOwners(paths, { environment = process.env, timeout = 20000 }
   });
 }
 
-// Judge one link and the directory that holds it. Never rejects: the answer is
-// { owner, holderOwner, reason, detail }, where a null reason means the link
-// may be followed and anything else is the engine's refusal reason. owner is
-// the link's own owner SID (null when unknown), for the refusal message.
 async function judgeWindowsLink(link, holder, options = {}) {
   let read;
   try { read = await (options.read || readWindowsOwners)([link, holder], options); }
@@ -742,7 +653,6 @@ function linkRefused(link, target, owner, reason) {
 
 const pathParts = text => text.split(path.sep).filter(part => part && part !== '.');
 
-// { resolved, links }: `given` with every link on it followed; links counts them.
 async function followLayoutLink(given) {
   given = path.resolve(given);
   const uid = typeof process.geteuid === 'function' ? process.geteuid() : null;
@@ -751,7 +661,6 @@ async function followLayoutLink(given) {
   const pending = pathParts(given.slice(current.length));
   while (pending.length) {
     const name = pending.shift();
-    // Only a link target can supply this; the prefix is link-free.
     if (name === '..') { current = path.dirname(current); continue; }
     const candidate = path.join(current, name);
     let info;
@@ -762,7 +671,7 @@ async function followLayoutLink(given) {
     }
     if (!info.isSymbolicLink()) { current = candidate; continue; }
     let target = null;
-    try { target = await fs.readlink(candidate); } catch { /* refused below */ }
+    try { target = await fs.readlink(candidate); } catch {}
     let owner = info.uid;
     if (uid === null) {
       const verdict = await judgeWindowsLink(candidate, current);
@@ -786,11 +695,6 @@ async function followLayoutLink(given) {
   return { resolved: current, links };
 }
 
-// The one finalize-eligibility contract (the Rust controller's
-// `uninstall_controller::processes_done`, the POSIX cleanup capsule and the
-// npm bootstrap read the same): every selected state settled, or
-// `processes_released` over a validated R4 waiver record. A waiver never sets
-// `processes_settled`. Structure only; the hash is not recomputed.
 function processesDone(record) {
   return record.processes_settled === true
     || (record.processes_released === true && waivedDebt(record.waived_recovery_members));
@@ -816,7 +720,6 @@ function waiverEntry(entry) {
     && entry.signalled === false;
 }
 
-// The parsed journal; undefined when there is none.
 async function readRemovalJournal(journal) {
   try {
     const info = await fs.lstat(journal);
@@ -825,7 +728,6 @@ async function readRemovalJournal(journal) {
   } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
 }
 
-// A regular, singly linked file within `limit` bytes that is its own real path.
 async function soleRegularFile(location, info, limit = Infinity) {
   return info.isFile() && !info.isSymbolicLink() && info.nlink === 1 && !(info.size > limit)
     && await fs.realpath(location) === location;
@@ -835,7 +737,6 @@ async function sha256File(location) {
   return require('node:crypto').createHash('sha256').update(await fs.readFile(location)).digest('hex');
 }
 
-// The journal's recovery argv when it is exactly this platform's pinned helper invocation.
 function recoveryCommand(record, journal, platform) {
   const command = record.recovery_command;
   const suffix = platform === 'win32' ? '.ps1' : '.sh';
@@ -857,9 +758,6 @@ async function assertShellCapsule(record, journal) {
   if (!pinned || !await soleRegularFile(capsule, current) || await sha256File(capsule) !== pinned.sha256) {
     throw new Error('Removal capsule changed; preserved');
   }
-  // Source invocations retain their existing interpreter/entry outside the
-  // removal inventory. Validate those exact pins before executing the shell
-  // capsule; neither environment PATH nor journal argv selects a runtime.
   if (record.source_cleanup_pins !== undefined) await assertSourceCleanupPins(record.source_cleanup_pins);
 }
 

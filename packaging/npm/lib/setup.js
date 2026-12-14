@@ -8,7 +8,6 @@ function parseSetup(argv) {
   throw new Error('Usage: stackbite setup [--check]');
 }
 
-// Only static text goes to stderr: no URLs, environment, credentials or state.
 function stageReporter(stderr) {
   const messages = {
     download: 'Downloading pinned runtime...',

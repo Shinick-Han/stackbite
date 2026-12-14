@@ -1,8 +1,4 @@
 'use strict';
-// The user's HOME is a link (an automounted or relocated home): this package
-// spells the layout as given, while the engine resolves it once and records
-// real paths. Both must name one installation at every place that compares
-// them, and a link that is not the user's own is still refused.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -19,7 +15,6 @@ const kind = windows ? 'junction' : 'dir';
 const posix = { skip: windows && 'POSIX link ownership' };
 const OLD = 'a'.repeat(32), CURRENT = 'b'.repeat(32);
 
-// HOME is `alias`, a link to `real`; every product directory is derived from it.
 async function linkedHome(t) {
   const area = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sblh-')));
   t.after(() => fs.rm(area, { recursive: true, force: true }));
@@ -35,7 +30,6 @@ async function linkedHome(t) {
   return { area, real, alias, environment, value, root: data(alias), realRoot: data(real), name,
     realPath: spelled => path.join(real, path.relative(alias, spelled)) };
 }
-// The engine double works where the engine does: at the real paths.
 function engine(c, calls, record = async () => {}) {
   return (executable, argv, config) => {
     calls.push({ executable, argv, environment: config.env });
@@ -70,11 +64,9 @@ test('a finished removal the engine recorded under the real root admits the next
   assert.deepEqual(await main(['setup'], settings(c, calls)), { code: 0, signal: null });
   const target = path.join(c.root, 'app', c.name);
   assert.deepEqual(calls.map(call => call.argv), [['--record-install', target, '-', calls[0].argv[3], 'cache']]);
-  // The baseline is spelled as this package reaches the root; the engine resolves it.
   assert.deepEqual(JSON.parse(calls[0].environment.STACKBITE_INSTALL_BASELINE), { root: c.root, incarnation: CURRENT });
   assert.equal((await fs.lstat(c.alias)).isSymbolicLink(), true);
   assert.deepEqual(await fs.readdir(path.join(c.realRoot, 'app')), [c.name]);
-  // A journal of another directory is not this installation's.
   await fs.rm(path.join(c.realRoot, 'app'), { recursive: true });
   await record(path.join(c.real, 'elsewhere'));
   await assert.rejects(main(['setup'], settings(c, calls, { downloadImpl: () => assert.fail('foreign journal downloaded') })),
@@ -113,7 +105,6 @@ test('a former-host cache selection moves under the locator state reached throug
     spawnImpl: engine(c, calls, async target => fs.writeFile(locator, JSON.stringify({ ...saved, home: target }))) });
   await main(['--status'], moved);
   assert.deepEqual(calls.map(call => call.argv), [['--record-install', durable, '-', durable, 'cache'], ['--status']]);
-  // Another state, existing or not, is still a per-run override.
   await fs.writeFile(locator, JSON.stringify(saved));
   calls.length = 0;
   await main(['--status'], settings(c, calls, { environment: { ...c.environment, STACKBITE_STATE_DIR: path.join(c.alias, 'run-state') } }));
@@ -134,7 +125,6 @@ test('a missing runtime resumes the capsule the engine pinned under the real roo
   assert.deepEqual(await resumeWithoutRuntime(['uninstall'], c.environment, launch, options), { code: 2, signal: null });
   assert.deepEqual(calls, [['sh', [helper]]]);
   assert.deepEqual(await fs.readFile(journal), before);
-  // The pins are still exact: a changed capsule is preserved, another root is not this removal.
   await fs.writeFile(helper, 'replaced');
   await assert.rejects(resumeWithoutRuntime(['uninstall'], c.environment, launch, options), /capsule changed/);
   await fs.writeFile(journal, JSON.stringify({ ...record, install_identity: { root: c.root, incarnation: CURRENT } }));
@@ -157,13 +147,10 @@ test('a link others can rewrite is not followed: the journal behind it is never 
     error => error.code === 'STACKBITE_LINK_REFUSED' && error.link === alias && /can be rewritten by another user/.test(error.message));
   await assert.rejects(resumeWithoutRuntime(['uninstall'], { HOME: alias }, () => assert.fail('launched'), { platform: 'linux' }),
     /Unsafe removal journal/);
-  // A sticky holder (/tmp) is the user's own again: only an entry's owner can replace it.
   await fs.chmod(shared, 0o1777);
   assert.deepEqual(await followLayoutLink(path.join(alias, 'leaf')), { resolved: path.join(c.real, 'leaf'), links: 1 });
 });
 
-// The ownership rule covers the whole selected layout, not only the root's own
-// name: nothing is created through a HOME or XDG link the engine rejects.
 test('a first install refuses an untrusted HOME or XDG link before creating control data', posix, async t => {
   const c = await linkedHome(t), shared = path.join(c.area, 'shared'), xdg = path.join(c.area, 'xdg');
   await fs.mkdir(shared);
@@ -181,8 +168,6 @@ test('a first install refuses an untrusted HOME or XDG link before creating cont
   assert.deepEqual((await fs.readdir(c.real)).sort(), ['.local']);
 });
 
-// The control file lives in the verified directory; the baseline names it as
-// spelled, so a link retargeted while staging is a changed installation.
 test('a HOME link retargeted while staging is refused and nothing is published behind it', posix, async t => {
   const c = await linkedHome(t), other = path.join(c.area, 'other');
   await fs.mkdir(other);

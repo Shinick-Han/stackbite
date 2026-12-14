@@ -1,5 +1,4 @@
 'use strict';
-// Bounded fake bytes only; no network, providers, application or backend startup.
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -22,7 +21,6 @@ async function measure() {
       files[`runtime/fixture-${index}.bin`] = bytes;
     }
     const platform = process.platform, value = fixture(platform, {}, files);
-    // Every product root resolves under the owned area, never the user's installation.
     const home = path.join(area, 'home');
     const environment = { HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(area, 'local'),
       XDG_DATA_HOME: path.join(area, 'data'), XDG_CACHE_HOME: path.join(area, 'xdg-cache') };
@@ -58,7 +56,6 @@ async function measure() {
       payloadFiles: Object.keys(value.files).length, coldMs: +coldMs.toFixed(2), coldStages,
       warmCheckMs: warmChecks, warmLaunchWithInertChildMs: warmLaunches }, null, 2));
   } finally {
-    // area is exclusively owned by this mkdtemp invocation.
     await fs.rm(area, { recursive: true, force: true });
   }
 }

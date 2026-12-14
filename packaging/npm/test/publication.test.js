@@ -20,7 +20,6 @@ function settings(c, extra = {}) {
   return { manifest: c.value.manifest, platform: process.platform, arch: process.arch, cache: c.cache,
     environment: c.environment, progress: () => {}, ...extra };
 }
-// Handle the native subprocess boundary with an inert payload and locator receipt.
 function engineFixture(c, calls) {
   return (engine, args, config) => {
     calls.push({ engine, args, environment: config.env });
@@ -77,7 +76,6 @@ function removePackage(pkg) {
 }
 
 async function absentProduct(c) {
-  // Independent physical oracle: all three gate roots, not journal/inventory.
   for (const location of [c.root, c.cache, c.environment.STACKBITE_STATE_DIR,
     path.join(c.environment.USERPROFILE, '.local/bin/.stackbite-update')]) {
     await assert.rejects(fs.lstat(location), { code: 'ENOENT' }, location);
@@ -223,7 +221,6 @@ for (const localAppData of [true, false]) {
     c.environment.HOME = path.join(c.area, 'foreign-home');
     await fs.mkdir(c.environment.HOME);
     await fs.writeFile(path.join(c.environment.HOME, 'sentinel'), 'foreign home');
-    // Exercise main's default cache selection, never a test cache override.
     const options = settings(c, { async downloadImpl(spec, archive) {
       stages.push(path.dirname(archive));
       await fs.writeFile(archive, c.value.bytes);
@@ -237,10 +234,7 @@ for (const localAppData of [true, false]) {
     await main(['--status'], { ...options, downloadImpl: () => assert.fail('warm cache downloaded') });
     assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), saved);
     assert.equal(calls.filter(call => call.args[0] === '--record-install').length, 1);
-    // Start the no-runtime scenario with the installation removed.
     await fs.rm(c.root, { recursive: true });
-    // A cancelled new setup has no runtime. Ordinary uninstall must remove its
-    // exact preparation and npm registration without starting an engine.
     const prefix = path.join(c.area, 'prefix'), packageRoot = path.join(prefix, 'node_modules/stackbite');
     await fs.mkdir(packageRoot, { recursive: true });
     await fs.writeFile(path.join(packageRoot, 'package.json'), '{"name":"stackbite"}');
@@ -273,8 +267,6 @@ test('normal global npm setup persists the validated raw descriptor; spoofed env
   const locator = JSON.parse(await fs.readFile(path.join(c.root, 'default-install.json'), 'utf8'));
   assert.deepEqual(JSON.parse(calls[0].environment.STACKBITE_NPM_REGISTRATION), { root: packageRoot, prefix,
     node: await fs.realpath(nodeExecutable), cli: await fs.realpath(npmCli) });
-  // Refresh a genuinely different global descriptor with a per-run state.
-  // An updated descriptor still uses the selected image for maintenance.
   const nextNode = path.join(tools, 'next-node');
   await fs.writeFile(nextNode, 'another inert node identity');
   await main(['--status'], { ...options, nodeExecutable: nextNode,
@@ -376,8 +368,6 @@ test('cancelled firstever Node download releases preparation for full removal', 
   await assert.rejects(fs.stat(path.join(c.root, '.stackbite-update')), { code: 'ENOENT' });
 });
 
-// An install root that is the user's own link is the directory it names, as
-// for the engine. An owned Windows junction follows the same rule.
 test('firstever preparation follows the user\'s own install root link and preserves its foreign files', async t => {
   const c = await owned(t), foreign = path.join(c.area, 'foreign'), calls = [];
   await fs.mkdir(foreign);
@@ -385,7 +375,6 @@ test('firstever preparation follows the user\'s own install root link and preser
   await fs.mkdir(path.dirname(c.root), { recursive: true });
   await fs.symlink(foreign, c.root, process.platform === 'win32' ? 'junction' : 'dir');
   const sentinel = async () => assert.equal(await fs.readFile(path.join(foreign, 'sentinel'), 'utf8'), 'foreign project');
-  // The engine double works at the real root, as the engine's resolved operands do.
   const real = spelled => path.join(foreign, path.relative(c.root, spelled));
   const spawnImpl = (engine, args, config) => {
     calls.push({ args, baseline: JSON.parse(config.env.STACKBITE_INSTALL_BASELINE) });
@@ -398,7 +387,6 @@ test('firstever preparation follows the user\'s own install root link and preser
   assert.equal((await fs.lstat(c.root)).isSymbolicLink(), true);
   assert.deepEqual((await fs.readdir(foreign)).sort(), ['.stackbite-update', 'app', 'default-install.json', 'sentinel']);
   await sentinel();
-  // A link below the root is not the user's layout.
   await fs.rm(path.join(foreign, '.stackbite-update'), { recursive: true });
   await fs.rm(path.join(foreign, 'default-install.json'));
   await fs.rm(path.join(foreign, 'app'), { recursive: true });
@@ -412,8 +400,6 @@ test('firstever preparation follows the user\'s own install root link and preser
   await sentinel();
 });
 
-// The link's target need not exist yet; a link held where others can replace
-// it is not the user's and nothing is written through it.
 test('firstever preparation creates an absent link target and refuses a link others can rewrite',
   { skip: process.platform === 'win32' && 'POSIX link ownership' }, async t => {
   const c = await owned(t), target = path.join(c.area, 'later', 'stackbite');

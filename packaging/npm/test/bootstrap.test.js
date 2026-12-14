@@ -12,7 +12,6 @@ const { extractArchive, validateEntries, tarEntries } = require('../lib/archive'
 const { cacheDirectory } = require('../lib/cache');
 const VERSION = require('../../../package.json').version;
 const { fixture, digest, tar, zip, publishFixture } = require('./fixtures');
-// Durable images land beside the owned cache, never in an installed app root.
 const ensureBinary = (spec, options) => prepareBinary(spec, { publishImpl: publishFixture, runtime: options.cache, ...options });
 const main = (argv, options) => launch(argv, { publishImpl: publishFixture, runtime: options.cache, ...options });
 
@@ -30,7 +29,6 @@ test('package contract has no install hook/runtime dependencies and ships only t
   assert.deepEqual(pkg.files, ['packaging/npm/bin/', 'packaging/npm/lib/', 'packaging/npm/release.json']);
 });
 test('shipped pin identity is valid; unsupported architectures and alternate URLs fail before download', () => {
-  // The shipped pin answers to the shipped anchor: the launcher itself, not the fixture-keyed wrapper.
   const manifest = require('../release.json'), shipped = require('../lib/bootstrap').releaseSpec;
   for (const platform of ['win32', 'linux']) assert.equal(shipped(manifest, platform, 'x64').version, VERSION);
   for (const [platform, arch] of [['darwin', 'ia32'], ['linux', 'ia32'], ['win32', 'ia32']]) {
@@ -66,7 +64,6 @@ test('every shipped platform pin carries a release signature of the shipped anch
     const manifest = pristine(); change(manifest);
     assert.throws(() => shipped(manifest, 'linux', 'x64', glibc), /Release signature could not be verified; reinstall/, name);
   }
-  // The same pin under any other anchor, and a signature for another version, are refused too.
   const { updatePublicKey, signPinned } = require('./fixtures');
   for (const anchor of [updatePublicKey, 'A'.repeat(64), '', undefined]) {
     assert.throws(() => shipped(pristine(), 'linux', 'x64', { ...glibc, updatePublicKey: anchor }), /Release signature/);
@@ -128,7 +125,6 @@ test('altered image manifest cannot bless a changed binary, and an altered image
   };
   const result = await ensureBinary(spec, { cache, downloadImpl: writeFixture(value) });
   const changed = await alter(result.home);
-  // An image this pin does not describe stays in place; the pin gets its own sibling.
   const sibling = await ensureBinary(spec, { cache, downloadImpl: writeFixture(value) });
   assert.equal(path.basename(sibling.home), spec.root.replace(spec.version, `${spec.version}-pin${spec.sha256.slice(0, 10)}`));
   assert.deepEqual(await fs.readFile(result.executable), changed);
@@ -288,10 +284,8 @@ test('release identity separates durable images; reuse still requires the full p
     }}), /distinct identity reached download/);
     assert.equal(downloads, 1);
   }
-  // Another archive digest of the same release reuses the image only through its pinned members.
   const repacked = { ...spec, sha256: 'c'.repeat(64) };
   assert.deepEqual(await ensureBinary(repacked, { cache, downloadImpl: () => assert.fail('validated image was downloaded again') }), original);
-  // An image another pin describes is never replaced: this pin stages its own and validates it.
   await assert.rejects(ensureBinary({ ...repacked, manifestSha256: 'd'.repeat(64) }, { cache,
     downloadImpl: async (_, target) => fs.writeFile(target, value.bytes) }), /SHA-256/);
   assert.deepEqual(await fs.readdir(cache), [spec.root]);
@@ -329,7 +323,6 @@ test('a walk failure wins over pending member hashes and leaves no unhandled rej
   assert.deepEqual(unhandled, []);
 });
 
-
 test('macOS arm64 selects the pinned payload and validates Mach-O and portable identity', async t => {
   const area = await owned(t), value = fixture('darwin');
   const spec = releaseSpec(value.manifest, 'darwin', 'arm64');
@@ -341,7 +334,6 @@ test('macOS arm64 selects the pinned payload and validates Mach-O and portable i
   const badImage = fixture('darwin', {}, { stackbite: Buffer.from('cffaedfe070000010000000002000000', 'hex') });
   await assert.rejects(ensureBinary(releaseSpec(badImage.manifest, 'darwin', 'arm64'), { cache: path.join(area, 'bad-image'), downloadImpl: writeFixture(badImage) }), /executable identity/);
 });
-
 
 test('macOS setup caches the runtime and normal launch passes the verified executable to spawn', async t => {
   const area = await owned(t), value = fixture('darwin'), cache = path.join(area, 'cache');

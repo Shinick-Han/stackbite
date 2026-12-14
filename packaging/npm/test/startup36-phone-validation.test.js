@@ -53,7 +53,6 @@ for (const platform of ['win32', 'linux', 'darwin']) {
     await fs.rm(path.join(installed.home, 'phone'), { recursive: true });
     assert.deepEqual(await ensureBinary(spec, cached), installed);
     await assert.rejects(validatePayload(installed.home, spec), /disagree with pinned manifest/);
-    // Install validation still covers Phone, including the published final path.
     const other = await fs.mkdtemp(path.join(options.cache, 'first-install-'));
     await assert.rejects(ensureBinary(spec, { ...options, cache: other, runtime: other,
       extractImpl: async (...args) => {

@@ -1,5 +1,4 @@
 'use strict';
-// Removal-journal admission: what a pending removal allows this package to publish or continue.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -7,9 +6,6 @@ const { fail, readSmall, exists } = require('../common');
 const { existingCacheDirectory } = require('../cache');
 const { reachedRoot, sameLocation } = require('./layout');
 
-// Before a runtime is available, read the SAME journal without creating any
-// product directory. The verified bundled engine repeats this under OS locks
-// and owns cache/locator publication. This read is not a JavaScript flock.
 async function admitPublication(environment, platform) {
   const root = await reachedRoot(environment, platform);
   if (!await existingCacheDirectory(root)) return;
@@ -36,9 +32,6 @@ async function locatorIncarnation(root) {
   }
   return null;
 }
-// An accepted removal of the CURRENT installation that stopped before its
-// capsule existed (no recovery_command). Only a release-pinned runtime from this
-// package can continue it. The digest binds the same request bytes until launch.
 async function acceptedRemovalWithoutCapsule(environment, platform) {
   const root = await reachedRoot(environment, platform);
   if (!await existingCacheDirectory(root)) return null;
@@ -53,7 +46,6 @@ async function acceptedRemovalWithoutCapsule(environment, platform) {
       || record.removal_requested !== true || record.recovery_command != null
       || typeof record.request_id !== 'string' || !record.request_id
       || !saved || !/^[a-f0-9]{32}$/.test(saved.incarnation) || !await sameLocation(saved.root, root, platform)) return null;
-  // A reinstall after this request (another incarnation) is not this removal's target.
   const current = await locatorIncarnation(root);
   if (current !== null && current !== saved.incarnation) return null;
   return { journal, request: record.request_id, incarnation: saved.incarnation,

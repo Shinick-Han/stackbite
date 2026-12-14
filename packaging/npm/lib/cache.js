@@ -9,7 +9,6 @@ function cacheDirectory(environment = process.env, platform = process.platform, 
     ? path.resolve(environment.LOCALAPPDATA || path.join(environment.USERPROFILE || home, 'AppData', 'Local'), 'Stackbite', 'cache')
     : path.resolve(environment.XDG_CACHE_HOME || path.join(environment.HOME || home, '.cache'), 'stackbite');
 }
-// Check every ancestor without creating anything, including for an absent cache.
 async function existingCacheDirectory(directory) {
   directory = path.resolve(directory);
   const parent = path.dirname(directory);
@@ -20,8 +19,6 @@ async function existingCacheDirectory(directory) {
   if (!info.isDirectory() || info.isSymbolicLink()) fail('Cache directory contains a link or non-directory');
   return true;
 }
-// Resolve the selected cache path once, including an absent suffix. Internal
-// payload paths still use the link checks and pinned hashes in bootstrap.
 async function resolveCacheDirectory(directory) {
   directory = path.resolve(directory);
   const missing = [];

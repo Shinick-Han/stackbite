@@ -1,7 +1,4 @@
 'use strict';
-// An installation that already selects this package's exact pinned release
-// outside app/ (an explicit STACKBITE_HOME or the locator's home) runs in
-// place: no download, no copy, and the locator keeps its selection.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -11,7 +8,6 @@ const https = require('node:https');
 const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
 
-// Count archive reads before bootstrap/download bind hashFile.
 const common = require('../lib/common');
 const hashed = [];
 const originalHash = common.hashFile;
@@ -25,7 +21,6 @@ const ID = 'c'.repeat(32);
 
 const area = (t, leaves = {}) => makeArea(t, 'sb68-', leaves);
 const writeLocator = (root, home, state, extra = {}) => makeLocator(root, home, state, ID, extra);
-// Launch double: maintenance (--record-install) and launches are counted apart.
 function engine(counter, maintain = async () => {}) {
   return (executable, argv, config) => {
     const child = new EventEmitter();
@@ -68,7 +63,6 @@ test('locator-selected custom home of the exact pin runs in place on cold and wa
     assert.equal(launch.config.cwd, undefined);
     assert.equal(launch.config.shell, false);
   }
-  // setup and setup --check report the same selected image ready.
   for (const argv of [['setup'], ['setup', '--check']]) {
     assert.deepEqual(await main(argv, options(c, value, counter)), { code: 0, signal: null });
   }
@@ -90,7 +84,6 @@ test('cold --help/--version still answer from the pin without starting the selec
 test('one shared explicit runtime serves two host environment variants without download or copy', async t => {
   const c = await area(t), value = fixture(platform), counter = counters();
   const shared = await installImage(value, path.join(c.directory, 'nfs', 'stackbite-runtime'));
-  // The locator names an image that is not on this host; the explicit binding wins.
   const locator = await writeLocator(c.root, path.join(c.directory, 'gone'), path.join(c.directory, 'state'));
   const before = await fs.readFile(locator);
   const hosts = [
@@ -156,7 +149,6 @@ test('a removal in progress for the installation cannot be resurrected through t
 });
 
 test('an explicit XDG data root switch without a binding stays a distinct installation', async t => {
-  // XDG_DATA_HOME selects the POSIX installation root; a glibc report selects Linux here.
   const c = await area(t), value = fixture('linux'), counter = counters();
   const root = path.join(c.environment.XDG_DATA_HOME, 'stackbite');
   const home = await installImage(value, path.join(c.directory, 'portable'));
@@ -167,7 +159,6 @@ test('an explicit XDG data root switch without a binding stays a distinct instal
   await main(['--status'], options(c, value, counter, { ...linux, environment: switched }));
   assert.equal(counter.downloads, 1);
   assert.ok(counter.launches[0].executable.startsWith(path.join(switched.XDG_DATA_HOME, 'stackbite', 'app') + path.sep));
-  // The unswitched root still runs its own selection in place.
   await main(['--status'], options(c, value, counter, linux));
   assert.equal(counter.downloads, 1);
   assert.equal(counter.launches[1].executable, path.join(home, 'stackbite'));
@@ -192,13 +183,11 @@ test('the real download path hashes the archive once; an injected transport is s
   const first = await ensureBinary(spec, { cache, runtime, environment: c.environment, publishImpl: publishFixture, downloadImpl: download });
   assert.equal(requests, 1);
   assert.equal(archives() - base, 1);
-  // Warm entries download and hash no archive.
   for (let run = 0; run < 2; run++) {
     assert.deepEqual(await ensureBinary(spec, { cache, runtime, environment: c.environment, publishImpl: publishFixture,
       downloadImpl: () => assert.fail('warm entry downloaded') }), first);
   }
   assert.equal(archives() - base, 1);
-  // A transport that is not download() is verified again before extraction.
   const injected = await area(t);
   await assert.rejects(ensureBinary(spec, { cache: path.join(injected.directory, 'cache'), runtime: path.join(injected.directory, 'runtime'),
     environment: injected.environment, publishImpl: publishFixture,
@@ -207,7 +196,6 @@ test('the real download path hashes the archive once; an injected transport is s
   assert.equal(archives() - base, 2);
 });
 
-// Refresh a changed registration through the selected image.
 test('npm registration refresh still works through the selected image without moving its home', async t => {
   const c = await area(t, { STACKBITE_STATE_DIR: 'state' });
   const value = fixture(platform), counter = counters();
@@ -234,7 +222,6 @@ test('npm registration refresh still works through the selected image without mo
   const settings = options(c, value, counter, { packageRoot, nodeExecutable, npmCli, spawnImpl: maintenance });
   await main(['--status'], settings);
   assert.equal(counter.maintenance.length, 1);
-  // Unchanged registration: warm entry, no maintenance and no rewrite.
   const bytes = await fs.readFile(file);
   await main(['--status'], settings);
   assert.equal(counter.maintenance.length, 1);
@@ -245,8 +232,6 @@ test('npm registration refresh still works through the selected image without mo
   await assert.rejects(fs.lstat(c.app), { code: 'ENOENT' });
 });
 
-// Another archive of the same release keeps a consistent manifest of its own
-// and gets a pin-qualified sibling (wave65-cache-quota); these are damage.
 test('a damaged pinned document of this release refuses before download or exec', async t => {
   const damages = {
     'manifest-truncated': async home => {
@@ -277,7 +262,6 @@ test('a damaged pinned document of this release refuses before download or exec'
   }
 });
 
-// A previous-layout cache image recorded by another host: <cache>/stackbite/v1-<64 hex>.
 const FORMER = path.join('hostA-cache', 'stackbite', 'v1-' + 'd'.repeat(64));
 const MATRIX = [['win32', 'x64', {}], ['linux', 'x64', { glibcVersionRuntime: '2.28' }], ['darwin', 'arm64', {}]];
 function targetName(value, target) {
@@ -292,8 +276,6 @@ async function snapshot(directory) {
   return files;
 }
 
-// Source-level emulation of each host's paths and native headers; on a host
-// other than its own this is not native proof for that platform.
 for (const [target, arch, runtime] of MATRIX) {
   for (const published of [false, true]) {
     test(`${target}-${arch} former-host cache selection is adopted once, never run in place (target ${published ? 'present' : 'missing'})`, async t => {
@@ -303,7 +285,6 @@ for (const [target, arch, runtime] of MATRIX) {
       const former = await installImage(value, path.join(c.directory, FORMER));
       const locator = await writeLocator(root, former, path.join(c.directory, 'state'));
       if (published) await installImage(value, durable);
-      // The engine double copies a missing target and moves the selection, as publish_runtime_cache does.
       const spawnImpl = (executable, argv, config) => {
         if (argv[0] !== '--record-install') return engine(counter)(executable, argv, config);
         counter.maintenance.push({ executable, argv });
@@ -321,7 +302,6 @@ for (const [target, arch, runtime] of MATRIX) {
       assert.equal(counter.downloads, 0);
       assert.deepEqual(counter.maintenance.map(item => item.argv), [['--record-install', durable, '-', published ? durable : former, 'cache']]);
       assert.deepEqual(await snapshot(former), before);
-      // Warm entries after adoption: no download, copy or maintenance, even without the former cache.
       await main(['--status'], settings);
       await fs.rm(path.join(c.directory, 'hostA-cache'), { recursive: true });
       await main(['--status'], settings);
@@ -336,10 +316,6 @@ for (const [target, arch, runtime] of MATRIX) {
 
 const installer = { [platform === 'win32' ? 'install.ps1' : 'install.sh']: Buffer.from('# inert installer') };
 
-// A per-run STACKBITE_STATE_DIR other than the locator's state classifies the
-// former cache the same way: it is never run in place and, with no durable
-// target, is copied once. Only a launch under the locator's own state moves the
-// default selection; the override never changes the default locator.
 for (const published of [false, true]) {
   test(`a per-run canonical state override never runs a former-host cache in place (target ${published ? 'present' : 'missing'})`, async t => {
     const c = await area(t, { STACKBITE_STATE_DIR: 'state' }), value = fixture(platform, {}, installer), counter = counters();
@@ -360,7 +336,6 @@ for (const published of [false, true]) {
     assert.deepEqual(await snapshot(former), before);
     assert.deepEqual(await fs.readdir(c.app), [path.basename(durable)]);
     assert.deepEqual(counter.launches.map(launch => [launch.executable, launch.config.env.STACKBITE_HOME]), Array(3).fill([image, durable]));
-    // A later launch under the locator's own state moves the default selection once.
     const normal = options(c, value, counter, { spawnImpl: engine(counter, async (_, [, target]) => {
       await fs.writeFile(file, JSON.stringify({ ...saved, home: target }));
     }) });
@@ -380,8 +355,6 @@ for (const published of [false, true]) {
   });
 }
 
-// With an empty STACKBITE_STATE_DIR the engine selects the locator's own
-// state, so the default selection moves once.
 test('an empty canonical state moves the default selection once', async t => {
   const c = await area(t, { STACKBITE_STATE_DIR: 'state' }), value = fixture(platform, {}, installer), counter = counters();
   const durable = path.join(c.app, targetName(value, platform)), image = path.join(durable, executableName);
@@ -399,7 +372,6 @@ test('an empty canonical state moves the default selection once', async t => {
 });
 
 test('a missing or mismatched former cache image never fabricates a migration', async t => {
-  // An explicit null platform cannot identify a previous-layout image.
   for (const kind of ['missing', 'other-version', 'other-commit', 'null-platform']) {
     const c = await area(t, { STACKBITE_STATE_DIR: 'state' }), value = fixture(platform, {}, installer), counter = counters();
     const changes = { 'other-version': { version: '0.0.1' }, 'other-commit': { commit: 'b'.repeat(40) },

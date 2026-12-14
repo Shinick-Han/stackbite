@@ -95,7 +95,6 @@ test('a selection in the previous cache layout is copied to the durable root wit
   const image = await selectedHome(c);
   const locator = path.join(c.root, 'default-install.json');
   const before = { home: image, state: c.environment.STACKBITE_STATE_DIR, installation_id: 'c'.repeat(32) };
-  // Recreate the previous layout: the cache image is the selected home.
   const spec = releaseSpec(c.value.manifest, process.platform, process.arch);
   const legacy = path.join(c.cache, 'v1-' + createHash('sha256').update(JSON.stringify([spec.version, spec.commit, spec.key, spec.sha256])).digest('hex'));
   await fs.mkdir(c.cache, { recursive: true });
@@ -132,6 +131,5 @@ test('a different archive of the same release publishes a pin-qualified sibling 
   assert.deepEqual((await fs.readdir(c.app)).filter(name => !name.startsWith('.')).sort(), [path.basename(home), sibling].sort());
   await fs.access(path.join(c.app, sibling, 'runtime', 'next.txt'));
   await assert.rejects(fs.access(path.join(home, 'runtime', 'next.txt')), { code: 'ENOENT' });
-  // The established selection is unchanged; the pinned launcher runs its own image.
   assert.equal(await fs.readFile(locator, 'utf8'), before);
 });
