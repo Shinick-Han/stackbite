@@ -29,7 +29,7 @@ You can also download a native archive from the
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
 (Linux, macOS). That route needs neither Node.js nor Python.
 
-Current release: **0.9.9**
+Current release: **0.9.10**
 
 | Platform | Runtime |
 | --- | --- |
@@ -37,9 +37,9 @@ Current release: **0.9.9**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.9.9 bundles are built from runtime source `756bc31b3bcd`.
+All six 0.9.10 bundles are built from runtime source `0e53c7d32440`.
 Alpine/musl bundles are not supplied. The
-[0.9.9 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.9)
+[0.9.10 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.10)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
@@ -149,10 +149,21 @@ From the worker Seat, submit the result with `stackbite-room report --state comp
 - A `completed` report and an observed idle screen are not verified completion.
   Only `native_completed` and `native_failed` are exact completion receipts.
 
-Automation uses the native CLI and the authenticated Room HTTP API, by default at
-`http://127.0.0.1:8090` (override with `STACKBITE_ROOM_BRIDGE_URL`). Read the token
-from the existing state location and send it in the `X-Office-Token` header; never
-put the token value into prompts or logs.
+Automation uses the native CLI, the first-party stdio MCP server, and the
+authenticated Room HTTP API, by default at `http://127.0.0.1:8090` (override
+with `STACKBITE_ROOM_BRIDGE_URL`). Read the token from the existing state
+location and send it in the `X-Office-Token` header; never put the token value
+into prompts or logs.
+
+- Wait for output text or Seat state within a single generation:
+  `stackbite-room wait-output SEAT_KEY --contains "ready" --until idle --timeout 30`.
+- Run the zero-dependency first-party stdio JSON-RPC 2.0 MCP server with
+  `stackbite-room mcp` (inside a Seat) or `stackbite-agent mcp`, exposing 11
+  `stackbite_*` tools (`stackbite_context`, `stackbite_seats`, `stackbite_read`,
+  `stackbite_start`, `stackbite_send`, `stackbite_wait`, `stackbite_wait_output`,
+  `stackbite_close`, `stackbite_resume`, `stackbite_worktrees`,
+  `stackbite_provider_catalog`). Outside a Seat, `stackbite_provider_catalog`
+  runs offline while Room tools require a live Seat binding.
 
 ## Updates and recovery
 

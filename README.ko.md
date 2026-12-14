@@ -25,7 +25,7 @@ Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 압축 파일을 받아 **전체를 해제**한 뒤 `stackbite.exe`(Windows) 또는 `./stackbite`
 (Linux·macOS)로 실행할 수도 있습니다. 이 경로는 Node.js와 Python이 모두 필요 없습니다.
 
-현재 버전: **0.9.9**
+현재 버전: **0.9.10**
 
 | Platform | Runtime |
 | --- | --- |
@@ -33,9 +33,9 @@ Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 | Linux | x86_64·ARM64, GLIBC 2.28 이상 |
 | macOS | Apple Silicon·Intel, macOS 13 이상 |
 
-0.9.9의 여섯 배포본은 모두 runtime source `756bc31b3bcd`로 빌드합니다.
+0.9.10의 여섯 배포본은 모두 runtime source `0e53c7d32440`으로 빌드합니다.
 Alpine/musl 배포본은 제공하지 않습니다. 배포 파일, 실제 검사 범위와 아직 검증하지 않은 항목은
-[0.9.9 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.9)에 있습니다.
+[0.9.10 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.10)에 있습니다.
 오프라인 검사, 복구, Mac 아키텍처 선택, 제거는
 [npm 안내](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)(영문)를 봅니다.
 
@@ -138,10 +138,21 @@ stackbite-room inbox --wait --from A_KEY --from B_KEY --state question --state c
 - `completed` report와 화면이 idle로 관측된 것은 검증된 완료가 아닙니다.
   `native_completed`와 `native_failed`만 정확한 완료 receipt입니다.
 
-자동화는 native CLI와 인증된 Room HTTP API를 사용합니다. 기본 주소는
-`http://127.0.0.1:8090`이며 `STACKBITE_ROOM_BRIDGE_URL`로 바꿀 수 있습니다. 인증 토큰은
-기존 상태 위치에서 읽어 `X-Office-Token` header로 보내고, 토큰 값은 프롬프트나 로그에
-넣지 않습니다.
+자동화는 native CLI, 1st-party stdio MCP 서버, 인증된 Room HTTP API를 사용합니다.
+기본 주소는 `http://127.0.0.1:8090`이며 `STACKBITE_ROOM_BRIDGE_URL`로 바꿀 수 있습니다.
+인증 토큰은 기존 상태 위치에서 읽어 `X-Office-Token` header로 보내고, 토큰 값은
+프롬프트나 로그에 넣지 않습니다.
+
+- 같은 세대 안에서 출력 문자열이나 Seat 상태를 대기하려면
+  `stackbite-room wait-output SEAT_KEY --contains "ready" --until idle --timeout 30`을
+  사용합니다.
+- 외부 의존성 없는 1st-party stdio JSON-RPC 2.0 MCP 서버는 Seat 안에서
+  `stackbite-room mcp`(또는 `stackbite-agent mcp`)로 실행하며, 11개 `stackbite_*`
+  도구(`stackbite_context`, `stackbite_seats`, `stackbite_read`, `stackbite_start`,
+  `stackbite_send`, `stackbite_wait`, `stackbite_wait_output`, `stackbite_close`,
+  `stackbite_resume`, `stackbite_worktrees`, `stackbite_provider_catalog`)를 제공합니다.
+  Seat 밖에서는 `stackbite_provider_catalog`가 오프라인으로 동작하고 Room 도구는 활성
+  Seat 바인딩이 필요합니다.
 
 ## 업데이트와 복구
 
