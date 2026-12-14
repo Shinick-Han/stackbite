@@ -31,7 +31,7 @@ function expectedMembers(hashes) {
   if (!expected.has('portable.json') || !expected.has('runtime/build-info.json')) fail('Required release metadata is missing');
   return expected;
 }
-function payloadFiles(root, expected, hashes, includePhone, { stamps = null, hash = true } = {}) {
+function payloadFiles(root, expected, hashes, { stamps = null, hash = true } = {}) {
   const actual = new Set();
   let total = 0, entries = 0, hashError = null;
   function checkHash(relative, resolved) {
@@ -41,7 +41,6 @@ function payloadFiles(root, expected, hashes, includePhone, { stamps = null, has
   }
   function visit(directoryPath) {
     for (const name of readdirSync(directoryPath)) {
-      if (!includePhone && directoryPath === root && name === 'phone') continue;
       if (++entries > LIMITS.members * 2) fail('Cached release has too many entries');
       const target = path.join(directoryPath, name), relative = path.relative(root, target).split(path.sep).join('/');
       memberPath(relative);
@@ -50,7 +49,6 @@ function payloadFiles(root, expected, hashes, includePhone, { stamps = null, has
       if (!entry.isFile() && !entry.isSymbolicLink()) fail('Release contains a special file');
       const resolved = realpathSync.native(target);
       if (!inside(root, resolved)) fail('Release link escapes the cache root');
-      if (!includePhone && path.relative(root, resolved).split(path.sep)[0] === 'phone') fail('Runtime link resolves into optional Phone payload');
       const resolvedInfo = lstatSync(resolved);
       if (!resolvedInfo.isFile() || resolvedInfo.size > LIMITS.member) fail('Release link does not resolve to a bounded regular file');
       total += resolvedInfo.size;
@@ -129,29 +127,21 @@ function launcherBuildInfoMatches(info, spec, target) {
     && info.product === 'Stackbite' && info.binary === 'stackbite-launcher' && info.version === spec.version
     && info.commit === spec.commit && info.target === target && info.protocol === 1;
 }
-const PHONE_COMPONENTS = 'phone/stackbite-phone-components.json';
-function declaresPhone(expected) {
-  const phone = [...expected].some(name => name.startsWith('phone/'));
-  if (phone && !expected.has(PHONE_COMPONENTS)) fail('Release Phone component manifest is not pinned');
-  return phone;
-}
-async function validatePayload(directory, spec, { includePhone = true, proof = null } = {}) {
+async function validatePayload(directory, spec, { proof = null } = {}) {
   const root = await payloadRoot(directory);
   const { hashes, metadata } = await pinnedDocuments(root, spec);
   const expected = expectedMembers(hashes);
-  const deferPhone = declaresPhone(expected) && !includePhone;
-  if (deferPhone) for (const name of expected) if (name.startsWith('phone/')) expected.delete(name);
   let actual;
-  if (!proof) actual = payloadFiles(root, expected, hashes, !deferPhone);
+  if (!proof) actual = payloadFiles(root, expected, hashes);
   else {
     const before = [];
-    actual = payloadFiles(root, expected, hashes, !deferPhone, { stamps: before, hash: false });
-    const claimed = payloadProof.claim(root, spec, deferPhone, before);
+    actual = payloadFiles(root, expected, hashes, { stamps: before, hash: false });
+    const claimed = payloadProof.claim(root, spec, before);
     proof.taken = !proof.renew && payloadProof.holds(proof, root, claimed);
     if (!proof.taken) {
       const after = [];
-      actual = payloadFiles(root, expected, hashes, !deferPhone, { stamps: after });
-      if (payloadProof.claim(root, spec, deferPhone, after) === claimed) payloadProof.keep(proof, root, claimed);
+      actual = payloadFiles(root, expected, hashes, { stamps: after });
+      if (payloadProof.claim(root, spec, after) === claimed) payloadProof.keep(proof, root, claimed);
     }
   }
   await checkMemberSet(root, spec, hashes, expected, actual);

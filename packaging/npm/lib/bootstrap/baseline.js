@@ -43,7 +43,7 @@ async function captureBaseline(environment, platform, cachedHome, packageRoot) {
     if (typeof value.home === 'string' && path.isAbsolute(value.home)) homes.add(value.home);
   }
   for (const selected of homes) {
-    for (const name of ['portable.json', platform === 'win32' ? 'stackbite.exe' : 'stackbite', 'stackbite.py']) {
+    for (const name of ['portable.json', platform === 'win32' ? 'stackbite.exe' : 'stackbite']) {
       const file = path.join(selected, name);
       if (await baselinePin(file, environment, platform) !== null) paths.push(file);
     }

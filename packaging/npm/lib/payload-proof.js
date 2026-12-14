@@ -33,9 +33,9 @@ function stamp(relative, resolved) {
   const info = fs.lstatSync(resolved, { bigint: true });
   return [relative, String(info.dev), String(info.ino), String(info.size), String(info.mtimeNs), String(info.ctimeNs)];
 }
-function claim(root, spec, deferPhone, stamps) {
+function claim(root, spec, stamps) {
   return createHash('sha256').update(JSON.stringify([SCHEMA, root, spec.key, spec.version, spec.commit,
-    spec.manifestSha256, spec.metadataSha256, Boolean(deferPhone), stamps])).digest('hex');
+    spec.manifestSha256, spec.metadataSha256, false, stamps])).digest('hex');
 }
 function recordPath(proof, root) {
   return path.join(proof.store, createHash('sha256').update(root).digest('hex').slice(0, 32) + '.npm.json');

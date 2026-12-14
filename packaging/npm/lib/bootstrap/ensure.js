@@ -53,7 +53,7 @@ async function repairLaunchers(home, spec, options) {
 }
 
 async function ensureBinary(spec, { cache = cacheDirectory(), runtime = null, downloadImpl = download, extractImpl = extractArchive,
-  checkOnly = false, reportCached = false, includePhone = false, reuseSelected = false, progress = () => {},
+  checkOnly = false, reportCached = false, reuseSelected = false, progress = () => {},
   environment = process.env, publishImpl = publishCache, registrationSource = null, ...options } = {}) {
   cache = await resolveCacheDirectory(cache);
   environment = { ...environment };
@@ -86,7 +86,7 @@ async function ensureBinary(spec, { cache = cacheDirectory(), runtime = null, do
       if (checkOnly || reportCached) progress('validate');
       const proof = checkOnly || reportCached ? null
         : payloadProof.select(environment, await reachedRoot(environment, spec.platform));
-      const installed = { home, executable: await validatePayload(home, spec, { includePhone, proof }) };
+      const installed = { home, executable: await validatePayload(home, spec, { proof }) };
       if (proof?.taken) timing.mark(environment, 'launcher.payload_proof');
       if (!checkOnly) await publishImpl(home, target, spec, { ...options, environment, cache, existing: true });
       if (checkOnly || reportCached) progress('ready');

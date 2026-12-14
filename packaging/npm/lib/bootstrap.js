@@ -56,17 +56,17 @@ async function coldAnswer(argv, spec, runtime, { stdout = process.stdout, stderr
   }
   return { code: 0, signal: null };
 }
-async function damagedRuntime(spec, runtime, environment, includePhone, error) {
+async function damagedRuntime(spec, runtime, environment, error) {
   try {
     runtime = path.resolve(runtime);
     if (!await selectedDirectory(runtime, environment, spec.platform)) return null;
     const target = await pinnedTarget(runtime, spec);
     if (!await exists(target)) return null;
     await pinnedDocuments(await payloadRoot(target), spec);
-    try { await validatePayload(target, spec, { includePhone }); return null; }
+    try { await validatePayload(target, spec); return null; }
     catch (failure) {
       return failure.message !== error.message ? null : { target, reason: failure.message,
-        again: () => damagedRuntime(spec, runtime, environment, includePhone, error) };
+        again: () => damagedRuntime(spec, runtime, environment, error) };
     }
   } catch { return null; }
 }
@@ -100,7 +100,6 @@ async function main(argv = process.argv.slice(2), options = {}) {
     if (npm) environment.STACKBITE_NPM_REGISTRATION = JSON.stringify(npm);
     const spec = releaseSpec(manifest, platform, options.arch || process.arch, options);
     const runtime = options.runtime || runtimeDirectory(environment, platform);
-    const includePhone = removing || Boolean(setup) || argv[0] === 'phone';
     const cold = await coldAnswer(argv, spec, runtime, options);
     if (cold) return cold;
     let installed;
@@ -108,10 +107,9 @@ async function main(argv = process.argv.slice(2), options = {}) {
       environment, registrationSource,
       cache: options.cache || cacheDirectory(environment, platform),
       checkOnly: removing || setup?.checkOnly || false, reportCached: Boolean(setup), reuseSelected: !removing,
-      includePhone,
       progress: options.progress || stageReporter(options.stderr || process.stderr) })); }
     catch (error) {
-      const damaged = await damagedRuntime(spec, runtime, environment, includePhone, error);
+      const damaged = await damagedRuntime(spec, runtime, environment, error);
       if (!removing) return await damagedOutcome(error, argv, spec, damaged, environment, options);
       const { resumeWithoutRuntime, registrationOnly } = require('./uninstall-registration');
       const recovered = await resumeWithoutRuntime(argv, environment, launchNative, options);
