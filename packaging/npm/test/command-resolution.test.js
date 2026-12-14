@@ -42,7 +42,7 @@ async function image(directory, version, commit, platform) {
   return directory;
 }
 async function layout(t, platform) {
-  const area = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-u01-')));
+  const area = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-path-winner-')));
   t.after(() => fs.rm(area, { recursive: true, force: true }));
   const windows = platform === 'win32';
   const prefix = path.join(area, 'npm'), modules = windows ? path.join(prefix, 'node_modules') : path.join(prefix, 'lib', 'node_modules');
@@ -187,7 +187,7 @@ test('PATH order, PATHEXT order and unusable entries follow the shell', async t 
 });
 
 test('setup asks the engine to repair a shadow and reports the remaining command', async t => {
-  const area = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-u01-main-')));
+  const area = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-path-winner-main-')));
   t.after(() => fs.rm(area, { recursive: true, force: true }));
   const platform = 'linux', home = path.join(area, 'home'), prefix = path.join(area, 'npm');
   const packageRoot = path.join(prefix, 'lib/node_modules/stackbite'), entry = path.join(packageRoot, 'packaging/npm/bin/stackbite.js');

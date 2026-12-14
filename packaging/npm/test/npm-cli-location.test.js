@@ -106,7 +106,7 @@ async function sharedRootsRemain(layout) {
   assert.equal(await fs.readFile(path.join(layout.modules, 'neighbour', 'package.json'), 'utf8'), '{"name":"neighbour"}');
 }
 
-test('N01 Unix prefix symlinks: a Homebrew/nvm style linked node and npm reach the real npm CLI', async t => {
+test('Unix prefix symlinks: a Homebrew/nvm style linked node and npm reach the real npm CLI', async t => {
   const root = await area(t);
   const { io, link } = await linker(t);
   const cellar = path.join(root, 'Cellar', 'node', '24.0.0');
@@ -134,7 +134,7 @@ test('N01 Unix prefix symlinks: a Homebrew/nvm style linked node and npm reach t
 });
 
 for (const platform of ['win32', 'linux']) {
-  test(`N02 ${platform} Node, prefix and npm in three separate roots remove only this registration`, async t => {
+  test(`${platform} Node, prefix and npm in three separate roots remove only this registration`, async t => {
     const layout = await separated(t, platform);
     const base = { packageRoot: layout.packageRoot, platform, nodeExecutable: layout.node, resolve: noResolve };
     await assert.rejects(descriptor({ ...base, environment: {} }), { code: 'STACKBITE_NPM_CLI_UNAVAILABLE' });
@@ -158,7 +158,7 @@ for (const platform of ['win32', 'linux']) {
   });
 }
 
-test('N02 the same root for Node, prefix and npm and an npm upgraded into the prefix both qualify', async t => {
+test('the same root for Node, prefix and npm and an npm upgraded into the prefix both qualify', async t => {
   const root = await area(t);
   const prefix = path.join(root, 'nodejs');
   const node = path.join(prefix, 'node.exe');
@@ -182,7 +182,7 @@ test('N02 the same root for Node, prefix and npm and an npm upgraded into the pr
     { code: 'STACKBITE_NPM_CLI_UNAVAILABLE', message: /resolve: resolved npm is outside the prefix and Node distribution/ });
 });
 
-test('N03 Windows npm.cmd and npm.ps1 shims qualify by their package link, never by running them', async t => {
+test('Windows npm.cmd and npm.ps1 shims qualify by their package link, never by running them', async t => {
   const layout = await separated(t, 'win32');
   const base = { platform: 'win32', resolve: noResolve };
   for (const [name, body] of [['npm.cmd', windowsCmdShim], ['npm.ps1', windowsPs1Shim]]) {
@@ -197,7 +197,7 @@ test('N03 Windows npm.cmd and npm.ps1 shims qualify by their package link, never
     { code: 'STACKBITE_NPM_CLI_UNAVAILABLE', message: /PATH: absent/ });
 });
 
-test('N04 a custom prefix with spaces and Unicode reaches npm as one argv element through a real spawn', async t => {
+test('a custom prefix with spaces and Unicode reaches npm as one argv element through a real spawn', async t => {
   const layout = await separated(t, process.platform, 'npm 전역 prefix & (x86) ü');
   const options = { packageRoot: layout.packageRoot, platform: process.platform, nodeExecutable: process.execPath, resolve: noResolve };
   const spawned = [];
@@ -217,7 +217,7 @@ test('N04 a custom prefix with spaces and Unicode reaches npm as one argv elemen
   await sharedRootsRemain(layout);
 });
 
-test('N05 an npx cache copy is no global registration and never looks for or runs npm', async t => {
+test('an npx cache copy is no global registration and never looks for or runs npm', async t => {
   const root = await area(t);
   const packageRoot = path.join(root, 'npm-cache', '_npx', '0123abcd', 'node_modules', 'stackbite');
   await fs.mkdir(packageRoot, { recursive: true });
@@ -232,7 +232,7 @@ test('N05 an npx cache copy is no global registration and never looks for or run
   assert.equal((await fs.stat(packageRoot)).isDirectory(), true);
 });
 
-test('N06 a project-local install is source and never looks for or runs npm', async t => {
+test('a project-local install is source and never looks for or runs npm', async t => {
   const root = await area(t);
   const project = path.join(root, 'project');
   const resolve = () => assert.fail('project-local copies never resolve npm');
@@ -249,7 +249,7 @@ test('N06 a project-local install is source and never looks for or runs npm', as
   }
 });
 
-test('N07 a forged npm_execpath or PATH candidate never gains launch authority', async t => {
+test('a forged npm_execpath or PATH candidate never gains launch authority', async t => {
   const layout = await separated(t, 'win32');
   const evil = path.join(layout.root, 'evil');
   await fs.mkdir(path.join(evil, 'bin'), { recursive: true });
@@ -287,7 +287,7 @@ test('N07 a forged npm_execpath or PATH candidate never gains launch authority',
   await sharedRootsRemain(layout);
 });
 
-test('N08 npm metadata or CLI target mismatch is refused', async t => {
+test('npm metadata or CLI target mismatch is refused', async t => {
   const layout = await separated(t, 'win32');
   const options = { platform: 'win32', resolve: noResolve, environment: { npm_execpath: layout.cli } };
   const metadata = path.join(layout.npmRoot, 'package.json');
@@ -315,7 +315,7 @@ test('N08 npm metadata or CLI target mismatch is refused', async t => {
     { message: /PATH: npm CLI target mismatch/ });
 });
 
-test('N09 failed npm removal through a separated npm restores the ordinary command', async t => {
+test('failed npm removal through a separated npm restores the ordinary command', async t => {
   const platform = process.platform;
   const layout = await separated(t, platform, 'prefix B with space');
   const relative = 'packaging/npm/bin/stackbite.js';
@@ -343,7 +343,7 @@ test('N09 failed npm removal through a separated npm restores the ordinary comma
   await sharedRootsRemain(layout);
 });
 
-test('N10 without npm the native result stands and the registration residue is named without secrets', async t => {
+test('without npm the native result stands and the registration residue is named without secrets', async t => {
   for (const platform of ['win32', 'linux']) {
     const layout = await separated(t, platform);
     await fs.rm(layout.npmHome, { recursive: true });
@@ -366,7 +366,7 @@ test('N10 without npm the native result stands and the registration residue is n
   }
 });
 
-test('ROOT-NPM-1 settleWithoutNpm reports native completion only for exit 0; pending exit 2 stands', async t => {
+test('settleWithoutNpm reports native completion only for exit 0; pending exit 2 stands', async t => {
   for (const platform of ['win32', 'linux']) {
     const layout = await separated(t, platform);
     await fs.rm(layout.npmHome, { recursive: true });
@@ -402,7 +402,7 @@ async function driveRoot(t) {
   return { R, prefix, packageRoot, node, nodeDir, cli, planted };
 }
 
-test('N11 an ancestor-planted npm reached by module resolution never outranks the Node distribution npm (AW05 CE1)', async t => {
+test('an ancestor-planted npm reached by module resolution never outranks the Node distribution npm', async t => {
   const layout = await driveRoot(t);
   const plantedCli = await npmPackage(layout.planted, { description: 'planted by another local user' });
   const options = { packageRoot: layout.packageRoot, platform: 'win32', nodeExecutable: layout.node, environment: {} };
@@ -429,7 +429,7 @@ test('N11 an ancestor-planted npm reached by module resolution never outranks th
   assert.equal((await descriptor(options)).cli, ownCli);
 });
 
-test('N12 a module resolution failure rejects only that candidate and the search continues (AW05 CE4)', async t => {
+test('a module resolution failure rejects only that candidate and the search continues', async t => {
   const layout = await driveRoot(t);
   await fs.mkdir(layout.planted, { recursive: true });
   await fs.writeFile(path.join(layout.planted, 'package.json'), JSON.stringify({ name: 'not-npm', exports: {} }));
@@ -455,7 +455,7 @@ test('N12 a module resolution failure rejects only that candidate and the search
     { code: 'STACKBITE_NPM_REGISTRATION_REMAINS', nativeCompleted: true });
 });
 
-test('N13 a script shim qualifies only by npm\'s anchored CLI reference on an executable line (AW05 CE3)', async t => {
+test('a script shim qualifies only by npm\'s anchored CLI reference on an executable line', async t => {
   const layout = await separated(t, 'win32');
   const base = { platform: 'win32', resolve: noResolve };
   const npmShim = name => path.join(layout.npmShims, name);
@@ -501,7 +501,7 @@ test('N13 a script shim qualifies only by npm\'s anchored CLI reference on an ex
   }
 });
 
-test('N14 the residue command keeps a literal prefix with $, backtick and quotes for PowerShell and POSIX shells', async t => {
+test('the residue command keeps a literal prefix with $, backtick and quotes for PowerShell and POSIX shells', async t => {
   const name = "prefix $HOME `n 'q' \u2018s\u2019 $(x)";
   for (const platform of ['win32', 'linux']) {
     const layout = await separated(t, platform, name);

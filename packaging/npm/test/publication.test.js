@@ -327,7 +327,7 @@ for (const kind of ['temporary-state', 'default-control', 'direct-home', 'cache-
 }
 
 for (const replacement of [false, true]) {
-  test(`firstever actual Node download cannot resurrect after full removal (replacement=${replacement})`, async t => {
+  test(`initial actual Node download cannot resurrect after full removal (replacement=${replacement})`, async t => {
     const c = await owned(t), calls = [], stages = [], preserved = {};
     const file = path.join(c.root, 'default-install.json');
     const initial = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: engineFixture(c, []) });
@@ -357,7 +357,7 @@ for (const replacement of [false, true]) {
   });
 }
 
-test('cancelled firstever Node download releases preparation for full removal', async t => {
+test('cancelled initial Node download releases preparation for full removal', async t => {
   const c = await owned(t), pkg = await globalPackage(c), stages = [];
   await assert.rejects(main(['setup'], settings(c, { ...pkg,
     async downloadImpl(spec, archive) { stages.push(path.dirname(archive)); throw new Error('cancelled download'); },
@@ -368,7 +368,7 @@ test('cancelled firstever Node download releases preparation for full removal', 
   await assert.rejects(fs.stat(path.join(c.root, '.stackbite-update')), { code: 'ENOENT' });
 });
 
-test('firstever preparation follows the user\'s own install root link and preserves its foreign files', async t => {
+test('initial preparation follows the user\'s own install root link and preserves its foreign files', async t => {
   const c = await owned(t), foreign = path.join(c.area, 'foreign'), calls = [];
   await fs.mkdir(foreign);
   await fs.writeFile(path.join(foreign, 'sentinel'), 'foreign project');
@@ -400,7 +400,7 @@ test('firstever preparation follows the user\'s own install root link and preser
   await sentinel();
 });
 
-test('firstever preparation creates an absent link target and refuses a link others can rewrite',
+test('initial preparation creates an absent link target and refuses a link others can rewrite',
   { skip: process.platform === 'win32' && 'POSIX link ownership' }, async t => {
   const c = await owned(t), target = path.join(c.area, 'later', 'stackbite');
   await fs.mkdir(path.dirname(c.root), { recursive: true });
@@ -417,7 +417,7 @@ test('firstever preparation creates an absent link target and refuses a link oth
   await assert.rejects(fs.lstat(path.join(c.area, 'later')), { code: 'ENOENT' });
 });
 
-test('firstever preparation preserves a source repository before creating its control object', async t => {
+test('initial preparation preserves a source repository before creating its control object', async t => {
   const c = await owned(t);
   await fs.mkdir(path.join(c.area, '.git'));
   await fs.writeFile(path.join(c.area, 'sentinel'), 'foreign source');

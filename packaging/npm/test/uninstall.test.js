@@ -281,7 +281,7 @@ async function prepare(environment, bytes = '', platform = process.platform) {
   return { root, file };
 }
 
-for (const bytes of ['', '0']) test(`ordinary npm uninstall cancels actual firstever download with held preparation (${JSON.stringify(bytes)})`, async t => {
+for (const bytes of ['', '0']) test(`ordinary npm uninstall cancels actual initial download with held preparation (${JSON.stringify(bytes)})`, async t => {
   const { root, packageRoot, environment } = await freshRegistration(t);
   const sample = fixture(process.platform), stages = [];
   const cli = path.join(root, 'inert-npm.js');
@@ -501,7 +501,7 @@ async function cachedWithoutNpm(t) {
   return { area, prefix, packageRoot, options, calls, setExit: value => { exit = value; }, setDuring: value => { during = value; } };
 }
 
-test('without npm a cached product still launches and removes natively; the registration residue keeps its next action (AW05 CE2)', async t => {
+test('without npm a cached product still launches and removes natively; the registration residue keeps its next action', async t => {
   const c = await cachedWithoutNpm(t);
   assert.deepEqual(await main(['--status'], c.options), { code: 0, signal: null });
   assert.equal(c.calls.length, 1);
@@ -529,7 +529,7 @@ test('without npm a cached product still launches and removes natively; the regi
   assert.deepEqual(await main(['uninstall', '--all', '--apply'], c.options), { code: 0, signal: null });
 });
 
-test('without npm a pending native removal (exit 2) stays pending and never claims completion (ROOT-NPM-1)', async t => {
+test('without npm a pending native removal (exit 2) stays pending and never claims completion', async t => {
   const c = await cachedWithoutNpm(t);
   assert.deepEqual(await main(['--status'], c.options), { code: 0, signal: null });
   c.setExit({ code: 2, signal: null });

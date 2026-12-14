@@ -9,7 +9,7 @@ const { createStage, removeStage, stageOwned, settleCleanup, debtReporter } = re
 const { fixture, publishFixture } = require('./fixtures');
 
 async function owned(t) {
-  const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-u09-')));
+  const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-stage-cleanup-')));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   return directory;
 }

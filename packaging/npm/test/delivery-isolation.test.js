@@ -17,8 +17,8 @@ function installRoot(environment, platform) {
     : path.join(environment.XDG_DATA_HOME, 'stackbite');
 }
 
-async function company(t, platform, changes = {}) {
-  const area = await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-company46-'));
+async function deliveryFixture(t, platform, changes = {}) {
+  const area = await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-delivery-'));
   t.after(() => fs.rm(area, { recursive: true, force: true }));
   const home = path.join(area, 'home');
   const environment = { HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(area, 'local'),
@@ -26,7 +26,7 @@ async function company(t, platform, changes = {}) {
   const root = installRoot(environment, platform);
   await fs.mkdir(root, { recursive: true });
   const journal = path.join(root, '.stackbite-uninstall.json');
-  const record = { schema: 'stackbite.uninstall.v1', request_id: 'company46-request', phase: 'prepared',
+  const record = { schema: 'stackbite.uninstall.v1', request_id: 'delivery-request', phase: 'prepared',
     accepted: true, removal_requested: true, remaining: [], recovery_command: null,
     install_identity: { root, incarnation: INCARNATION }, ...changes };
   await fs.writeFile(journal, JSON.stringify(record));
@@ -54,7 +54,7 @@ function options(platform, sample, base, overrides = {}) {
 
 for (const platform of ['win32', 'linux', 'darwin']) {
   test(`${platform}: explicit uninstall continues an accepted capsule-less removal with a private pinned runtime`, async t => {
-    const base = await company(t, platform), sample = fixture(platform);
+    const base = await deliveryFixture(t, platform), sample = fixture(platform);
     const before = await snapshot(base.area);
     for (const argv of [['uninstall'], ['delete', '--keep-data', '--apply']]) {
       const seen = [];
@@ -84,7 +84,7 @@ for (const platform of ['win32', 'linux', 'darwin']) {
   });
 
   test(`${platform}: ordinary launch and setup still refuse the accepted removal without downloading`, async t => {
-    const base = await company(t, platform), sample = fixture(platform);
+    const base = await deliveryFixture(t, platform), sample = fixture(platform);
     const before = await snapshot(base.area);
     for (const argv of [[], ['setup']]) {
       const run = options(platform, sample, base, {
@@ -119,7 +119,7 @@ for (const platform of ['win32', 'linux']) {
   };
   for (const [name, change] of Object.entries(tampered)) {
     test(`${platform}: tampered ${name} never executes and leaves no stage`, async t => {
-      const base = await company(t, platform), sample = change(fixture(platform));
+      const base = await deliveryFixture(t, platform), sample = change(fixture(platform));
       const before = await snapshot(base.area);
       const run = options(platform, sample, base, { spawnImpl: () => assert.fail('tampered runtime executed') });
       await assert.rejects(main(['uninstall'], run.value),
@@ -132,7 +132,7 @@ for (const platform of ['win32', 'linux']) {
 }
 
 test('a corrupt cached runtime of this release stays an error and is never replaced by a download', async t => {
-  const platform = 'linux', base = await company(t, platform), sample = fixture(platform);
+  const platform = 'linux', base = await deliveryFixture(t, platform), sample = fixture(platform);
   const spec = require('./fixtures').bootstrap.releaseSpec(sample.manifest, platform, 'x64', { glibcVersionRuntime: '2.28' });
   const key = createHash('sha256').update(JSON.stringify([spec.version, spec.commit, spec.key, spec.sha256])).digest('hex');
   const target = path.join(base.cache, `v1-${key}`);
@@ -157,7 +157,7 @@ const ineligible = {
 };
 for (const [name, change] of Object.entries(ineligible)) {
   test(`${name}: the old journal never obtains a runtime`, async t => {
-    const platform = 'linux', base = await company(t, platform), sample = fixture(platform);
+    const platform = 'linux', base = await deliveryFixture(t, platform), sample = fixture(platform);
     await change(base);
     const before = await snapshot(base.area);
     const run = options(platform, sample, base, {
@@ -169,7 +169,7 @@ for (const [name, change] of Object.entries(ineligible)) {
 }
 
 test('preview and help stay read-only and obtain no runtime', async t => {
-  const platform = 'win32', base = await company(t, platform), sample = fixture(platform);
+  const platform = 'win32', base = await deliveryFixture(t, platform), sample = fixture(platform);
   const before = await snapshot(base.area);
   for (const argv of [['uninstall', '--preview'], ['delete', '--preview'], ['uninstall', '--help']]) {
     const run = options(platform, sample, base, {
@@ -181,7 +181,7 @@ test('preview and help stay read-only and obtain no runtime', async t => {
 });
 
 test('a journal changed while staging is not continued by the staged runtime', async t => {
-  const platform = 'win32', base = await company(t, platform), sample = fixture(platform);
+  const platform = 'win32', base = await deliveryFixture(t, platform), sample = fixture(platform);
   const run = options(platform, sample, base, {
     async downloadImpl(spec, archive) {
       run.stages.push(path.dirname(archive));
@@ -195,7 +195,7 @@ test('a journal changed while staging is not continued by the staged runtime', a
 
 for (const platform of ['win32', 'linux']) {
   test(`${platform}: a helper handed the removal keeps its staged runtime; finished or foreign handoffs do not`, async t => {
-    const base = await company(t, platform), sample = fixture(platform);
+    const base = await deliveryFixture(t, platform), sample = fixture(platform);
     const cases = [
       { name: 'waiting helper', keep: true, write: (record, executable) => ({ ...record,
         parent_resume: { state: 'waiting', runtime: { path: executable, sha256: digest(sample.files[sample.image]) } } }) },
@@ -231,7 +231,7 @@ for (const platform of ['win32', 'linux']) {
 }
 
 test('a runtime that cannot start leaves no stage and reports the start failure', async t => {
-  const platform = 'linux', base = await company(t, platform), sample = fixture(platform);
+  const platform = 'linux', base = await deliveryFixture(t, platform), sample = fixture(platform);
   const run = options(platform, sample, base, {
     spawnImpl() { const child = new EventEmitter(); setImmediate(() => child.emit('error', new Error('ENOEXEC'))); return child; } });
   await assert.rejects(main(['uninstall'], run.value), /Cannot start the verified native Stackbite executable/);
@@ -239,7 +239,7 @@ test('a runtime that cannot start leaves no stage and reports the start failure'
 });
 
 test('the ZIP stand-in extracts exactly the pinned members, as native tar does where it reads ZIP', async t => {
-  const area = await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-company46-'));
+  const area = await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-delivery-'));
   t.after(() => fs.rm(area, { recursive: true, force: true }));
   const sample = fixture('win32'), archive = path.join(area, sample.pinned.asset);
   const spec = require('./fixtures').bootstrap.releaseSpec(sample.manifest, 'win32', 'x64');
