@@ -25,7 +25,7 @@ Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 압축 파일을 받아 **전체를 해제**한 뒤 `stackbite.exe`(Windows) 또는 `./stackbite`
 (Linux·macOS)로 실행할 수도 있습니다. 이 경로는 Node.js와 Python이 모두 필요 없습니다.
 
-현재 버전: **0.9.17**
+현재 버전: **0.9.18**
 
 | Platform | Runtime |
 | --- | --- |
@@ -33,9 +33,9 @@ Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 | Linux | x86_64·ARM64, GLIBC 2.28 이상 |
 | macOS | Apple Silicon·Intel, macOS 13 이상 |
 
-0.9.17의 여섯 배포본은 모두 runtime source `fc534b8f6357`로 빌드합니다.
+0.9.18의 여섯 배포본은 모두 runtime source `c4a085c5c19a`로 빌드합니다.
 Alpine/musl 배포본은 제공하지 않습니다. 배포 파일, 실제 검사 범위와 아직 검증하지 않은 항목은
-[0.9.17 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.17)에 있습니다.
+[0.9.18 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.18)에 있습니다.
 오프라인 검사, 복구, Mac 아키텍처 선택, 제거는
 [npm 안내](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)(영문)를 봅니다.
 
@@ -156,6 +156,17 @@ stackbite-room inbox --wait --from A_KEY --from B_KEY --state question --state c
   관측 기반 단일 키 입력은 `stackbite-room key`를 사용합니다.
 - 로컬 디렉터리 기반 플러그인(액션, 임시 팝업 PTY, 패널, 라이프사이클 이벤트)은
   `stackbite plugin`으로 관리합니다.
+
+## 권한과 데이터
+
+- **작업자 권한의 기본값은 Full Access입니다.** `worker_permissions` 기본값이
+  `full_access`라서, StackBite는 지원하는 provider CLI를 승인 없이 실행하는 옵션으로
+  시작합니다. CLI는 묻지 않고 명령을 실행하고 파일을 고칩니다. provider의 원래 승인 설정을
+  쓰려면 `stackbite config set worker_permissions provider_default`를 실행하거나 설정의
+  **Worker permissions**를 바꿉니다. 새로 시작하거나 재개하는 Seat부터 적용됩니다.
+- **데이터는 내 컴퓨터에 저장됩니다.** Room, Seat, 메시지, 설정은 로컬에 있으며
+  StackBite는 telemetry를 보내지 않습니다. 릴리스와 업데이트를 위한 GitHub, 직접 추가한
+  SSH host에만 연결합니다. provider CLI는 각자의 서비스로 데이터를 보냅니다.
 
 ## 업데이트와 복구
 

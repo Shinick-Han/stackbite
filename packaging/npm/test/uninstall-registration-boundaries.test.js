@@ -26,11 +26,11 @@ test('registration excludes nested npx caches, sibling packages and local lib pr
 });
 
 test('explicitApply checks incompatible modes even with confirmation flags', () => {
-  for (const flags of [['--keep-data', '--all'], ['--all', '--resume'], ['--resume', '--keep-data'], ['--unknown']]) {
+  for (const flags of [['--keep-data', '--all'], ['--resume'], ['--release-partial'], ['--unknown']]) {
     assert.equal(explicitApply(['delete', '--yes', ...flags, '--apply']), false, flags.join(' '));
   }
   assert.equal(explicitApply(['setup', '--apply', '--yes']), false);
-  for (const mode of ['--resume', '--all', '--keep-data']) {
+  for (const mode of ['--all', '--keep-data', '--json']) {
     assert.equal(explicitApply(['uninstall', '--yes', mode, '--apply']), true, mode);
   }
 });

@@ -29,7 +29,7 @@ You can also download a native archive from the
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
 (Linux, macOS). That route needs neither Node.js nor Python.
 
-Current release: **0.9.17**
+Current release: **0.9.18**
 
 | Platform | Runtime |
 | --- | --- |
@@ -37,9 +37,9 @@ Current release: **0.9.17**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.9.17 bundles are built from runtime source `fc534b8f6357`.
+All six 0.9.18 bundles are built from runtime source `c4a085c5c19a`.
 Alpine/musl bundles are not supplied. The
-[0.9.17 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.17)
+[0.9.18 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.9.18)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
@@ -167,6 +167,18 @@ into prompts or logs.
   and send one observation-gated key press with `stackbite-room key`.
 - Extend StackBite from a local directory with `stackbite plugin` (actions,
   ephemeral popup PTYs, panes, and lifecycle events).
+
+## Permissions and data
+
+- **Worker permissions default to Full Access.** StackBite starts recognized
+  provider CLIs with their own no-approval flags (`worker_permissions` is
+  `full_access`), so they run commands and edit files without asking. To keep each
+  provider's own approval settings, run
+  `stackbite config set worker_permissions provider_default` or change **Worker
+  permissions** in Settings. It applies to new launches and resumes.
+- **Your data stays local.** Rooms, Seats, messages and settings are stored on your
+  machine and StackBite sends no telemetry. It contacts GitHub only for releases and
+  updates, and the SSH hosts you add. Provider CLIs send data to their own services.
 
 ## Updates and recovery
 

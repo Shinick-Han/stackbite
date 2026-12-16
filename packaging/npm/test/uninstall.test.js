@@ -78,10 +78,10 @@ test('Linux global lib prefix is exact and project-local registration is retaine
 });
 
 test('default uninstall aliases and compatible flags express intent; previews never do', () => {
-  for (const args of [['uninstall'], ['delete'], ['uninstall', '--yes'], ['delete', '--resume', '--apply'],
+  for (const args of [['uninstall'], ['delete'], ['uninstall', '--yes'], ['delete', '--json', '--apply'],
     ['uninstall', '--keep-data'], ['uninstall', '--all', '--apply']]) assert.equal(explicitApply(args), true);
   for (const args of [['delete', '--preview'], ['uninstall', '--help'], ['uninstall', '--bogus'],
-    ['uninstall', '--all', '--keep-data'], ['uninstall', '--resume', '--all']]) assert.equal(explicitApply(args), false);
+    ['uninstall', '--all', '--keep-data'], ['uninstall', '--resume'], ['uninstall', '--release-partial']]) assert.equal(explicitApply(args), false);
 });
 
 test('npm descriptor is exact, resolves executable paths and never claims a source registration', async t => {
@@ -587,7 +587,7 @@ test('without npm a pending native removal (exit 2) stays pending and never clai
   const c = await cachedWithoutNpm(t);
   assert.deepEqual(await main(['--status'], c.options), { code: 0, signal: null });
   c.setExit({ code: 2, signal: null });
-  for (const argv of [['uninstall', '--all', '--apply'], ['uninstall', '--resume'], ['delete', '--yes']]) {
+  for (const argv of [['uninstall', '--all', '--apply'], ['uninstall'], ['delete', '--yes']]) {
     let outcome, failure;
     try { outcome = await main(argv, c.options); } catch (error) { failure = error; }
     assert.equal(failure, undefined, `${argv.join(' ')}: ${failure?.message} nativeCompleted=${failure?.nativeCompleted}`);
@@ -596,7 +596,7 @@ test('without npm a pending native removal (exit 2) stays pending and never clai
     assert.equal((await fs.stat(path.join(c.packageRoot, 'package.json'))).isFile(), true);
   }
   c.setExit({ code: 0, signal: null });
-  await assert.rejects(main(['uninstall', '--resume'], c.options),
+  await assert.rejects(main(['uninstall'], c.options),
     { code: 'STACKBITE_NPM_REGISTRATION_REMAINS', nativeCompleted: true, message: /^Stackbite native removal completed;/ });
 });
 

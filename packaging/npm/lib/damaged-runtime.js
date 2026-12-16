@@ -19,13 +19,13 @@ function answer(argv, spec, damaged, { stdout = process.stdout, stderr = process
   const single = argv.length === 1 ? argv[0] : null;
   if (single === '--version') stdout.write(`Stackbite ${spec.version} (${spec.commit})\n`);
   else if (HELP.includes(single)) {
-    stdout.write('usage: stackbite [--help | --version] | stackbite setup [--check] | stackbite uninstall [--preview] [--keep-data | --all]\n\n'
+    stdout.write('usage: stackbite [--help | --version] | stackbite setup [--check] | stackbite uninstall [--preview [--json]] [--keep-data | --all]\n\n'
       + `This is the pinned Stackbite ${spec.version} launcher. Its installed runtime is damaged, so the full\n`
       + 'reference is unavailable until it is repaired.\n');
   } else if (removal(argv) && argv.slice(1).some(arg => HELP.includes(arg))) {
-    stdout.write(`usage: stackbite ${argv[0]} [-h] [--keep-data | --all] [--preview] [--apply] [--resume] [--yes]\n\n`
-      + 'Remove Stackbite. --preview lists removal targets without changes; --keep-data keeps data and\n'
-      + 'hooks; --all also removes selected product data and owned provider hooks.\n');
+    stdout.write(`usage: stackbite ${argv[0]} [-h] [--keep-data | --all] [--preview] [--apply] [--json] [--yes]\n\n`
+      + 'Remove Stackbite. --preview lists removal targets without changes; --json prints that\n'
+      + 'plan as JSON; --keep-data keeps data and hooks; --all also removes selected product data and owned provider hooks.\n');
   } else return null;
   stderr.write('Stackbite: ' + advice(spec, damaged));
   return done;
@@ -53,7 +53,8 @@ async function stageNeeded(journal, staging, request) {
 async function remove(argv, spec, damaged, environment, tools, options = {}) {
   const registrationTools = require('./uninstall-registration');
   const apply = registrationTools.explicitApply(argv);
-  if (!apply && !(removal(argv) && argv.length === 2 && argv[1] === '--preview')) return null;
+  const preview = removal(argv) && argv.includes('--preview') && argv.slice(1).every(arg => ['--preview', '--json'].includes(arg));
+  if (!apply && !preview) return null;
   const stderr = options.stderr || process.stderr;
   stderr.write(`Stackbite: the installed Stackbite ${spec.version} runtime failed verification (${damaged.reason}) and is not run.\n`
     + 'Stackbite: this command uses a private verified copy of the pinned runtime instead.\n');

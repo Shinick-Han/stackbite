@@ -352,10 +352,9 @@ function acceptedRemoval(argv, result) {
 }
 
 function explicitApply(argv) {
-  const allowed = new Set(['--all', '--keep-data', '--resume', '--apply', '--yes']);
+  const allowed = new Set(['--all', '--keep-data', '--apply', '--yes', '--json']);
   return ['uninstall', 'delete'].includes(argv[0]) && argv.slice(1).every(arg => allowed.has(arg))
-    && !(argv.includes('--all') && argv.includes('--keep-data'))
-    && !(argv.includes('--resume') && (argv.includes('--all') || argv.includes('--keep-data')));
+    && !(argv.includes('--all') && argv.includes('--keep-data'));
 }
 
 async function descriptor(options = {}) {
