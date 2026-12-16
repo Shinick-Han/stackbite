@@ -25,6 +25,7 @@ test('package contract has no install hook/runtime dependencies and ships only t
   const pkg = require('../../../package.json');
   assert.equal(pkg.name, 'stackbite'); assert.match(pkg.version, /^\d+\.\d+\.\d+$/); assert.equal(pkg.license, 'SEE LICENSE IN LICENSE');
   assert.equal(pkg.engines.node, '>=22'); assert.equal(pkg.bin.stackbite, 'packaging/npm/bin/stackbite.js');
+  assert.deepEqual(pkg.bin, { stackbite: 'packaging/npm/bin/stackbite.js', 'stackbite-room': 'packaging/npm/bin/stackbite-room.js' });
   assert.equal(pkg.dependencies, undefined); assert.equal(pkg.scripts.postinstall, undefined);
   assert.deepEqual(pkg.files, ['packaging/npm/bin/', 'packaging/npm/lib/', 'packaging/npm/release.json']);
 });

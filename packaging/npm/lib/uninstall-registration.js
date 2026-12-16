@@ -2,6 +2,13 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
+const BINS = [['stackbite', 'packaging/npm/bin/stackbite.js'], ['stackbite-room', 'packaging/npm/bin/stackbite-room.js']];
+
+function declaredBins(bin) {
+  return [BINS.slice(0, 1), BINS].find(shape => bin && Object.keys(bin).length === shape.length
+    && shape.every(([name, relative]) => bin[name] === relative)) || null;
+}
+
 async function registration(packageRoot, platform = process.platform) {
   const root = path.resolve(packageRoot);
   const modules = path.dirname(root);
@@ -226,22 +233,24 @@ function registrationRemains(prefix, unavailable, platform) {
 
 async function captureCommand(root, prefix, platform, node, cli, recoveryOptions) {
   const metadata = await fs.readFile(path.join(root, 'package.json'));
-  const relative = 'packaging/npm/bin/stackbite.js';
-  const bins = JSON.parse(metadata).bin;
-  if (!bins || Object.keys(bins).length !== 1 || bins.stackbite !== relative) return null;
-  const entry = path.join(root, relative), shims = [];
-  await commandParent(entry);
-  const entryInfo = await fs.lstat(entry);
-  if (!entryInfo.isFile() || entryInfo.isSymbolicLink() || entryInfo.nlink !== 1) throw new Error('Linked npm command preserved');
-  const entryData = await fs.readFile(entry);
-  for (const shim of platform === 'win32' ? ['stackbite', 'stackbite.cmd', 'stackbite.ps1'].map(name => path.join(prefix, name)) : [path.join(prefix, 'bin', 'stackbite')]) {
-    const captured = await captureShim(shim, entry, relative);
-    if (captured) shims.push(captured);
+  const bins = declaredBins(JSON.parse(metadata).bin);
+  if (!bins) return null;
+  const entries = [], shims = [];
+  for (const [name, relative] of bins) {
+    const entry = path.join(root, relative);
+    await commandParent(entry);
+    const entryInfo = await fs.lstat(entry);
+    if (!entryInfo.isFile() || entryInfo.isSymbolicLink() || entryInfo.nlink !== 1) throw new Error('Linked npm command preserved');
+    entries.push([entry, await fs.readFile(entry)]);
+    for (const shim of platform === 'win32' ? ['', '.cmd', '.ps1'].map(suffix => path.join(prefix, name + suffix)) : [path.join(prefix, 'bin', name)]) {
+      const captured = await captureShim(shim, entry, relative);
+      if (captured) shims.push(captured);
+    }
   }
   if (!shims.length) return null;
   const recovery = recoveryModule(root, platform, node, cli, recoveryOptions);
   const files = [];
-  for (const [file, data] of [[path.join(root, 'package.json'), metadata], [entry, entryData],
+  for (const [file, data] of [[path.join(root, 'package.json'), metadata], ...entries,
     [path.join(root, 'packaging/npm/lib/bootstrap.js'), recovery],
     [path.join(root, 'packaging/npm/lib/uninstall-registration.js'), await fs.readFile(__filename)]]) {
     files.push(await captureFile(file, data));
@@ -274,12 +283,13 @@ async function captureShim(shim, entry, relative) {
 async function ownCommandLink(file, packageRoot, platform) {
   if (platform === 'win32') return false;
   const prefix = await registration(packageRoot, platform);
-  if (prefix === null || file !== path.join(prefix, 'bin', 'stackbite')) return false;
+  const bin = prefix !== null && BINS.find(([name]) => file === path.join(prefix, 'bin', name));
+  if (!bin) return false;
   const before = await fs.lstat(file);
   if (!before.isSymbolicLink() || before.nlink !== 1) return false;
-  const relative = 'packaging/npm/bin/stackbite.js';
+  const relative = bin[1];
   const metadata = JSON.parse(await fs.readFile(path.join(packageRoot, 'package.json'), 'utf8'));
-  if (!metadata.bin || Object.keys(metadata.bin).length !== 1 || metadata.bin.stackbite !== relative) return false;
+  if (!declaredBins(metadata.bin)?.includes(bin)) return false;
   const entry = path.join(packageRoot, relative);
   const target = await fs.readlink(file);
   if (target !== path.relative(path.dirname(file), entry) && target !== entry) return false;

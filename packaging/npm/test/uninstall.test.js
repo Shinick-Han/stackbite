@@ -475,6 +475,60 @@ for (const keepEntry of [false, true]) test(`npm-only partial shim/lib removal r
   assert.equal(await fs.readFile(path.join(path.dirname(packageRoot),'unrelated/package.json'),'utf8'),'{"name":"unrelated"}');
 });
 
+async function commandFixture(t, bin, commands) {
+  const { root, prefix, packageRoot, environment } = await freshRegistration(t, 'win32');
+  const directory = path.join(packageRoot, 'packaging/npm/bin');
+  await fs.mkdir(directory, { recursive: true });
+  for (const name of ['stackbite', 'stackbite-room']) await fs.writeFile(path.join(directory, name + '.js'), '// ' + name);
+  await fs.mkdir(path.join(packageRoot, 'packaging/npm/lib'));
+  await fs.writeFile(path.join(packageRoot, 'packaging/npm/lib/bootstrap.js'), '// bootstrap');
+  await fs.writeFile(path.join(packageRoot, 'package.json'), JSON.stringify({ name: 'stackbite', bin }));
+  for (const [name, text] of Object.entries(commands)) await fs.writeFile(path.join(prefix, name), text);
+  const remove = launch => removeRegistration(['uninstall', '--all', '--apply'], { code: 0, signal: null }, environment, launch,
+    { packageRoot, platform: 'win32', npmCli: path.join(root, 'inert-npm.js'), nodeExecutable: process.execPath });
+  return { prefix, packageRoot, directory, remove };
+}
+const LEGACY = { stackbite: 'packaging/npm/bin/stackbite.js' };
+const PAIR = { ...LEGACY, 'stackbite-room': 'packaging/npm/bin/stackbite-room.js' };
+const OWN = { 'stackbite.cmd': 'node packaging\\npm\\bin\\stackbite.js', 'stackbite-room.cmd': 'node packaging\\npm\\bin\\stackbite-room.js' };
+
+test('a failed npm removal restores both owned commands and entries', async t => {
+  const c = await commandFixture(t, PAIR, OWN);
+  await assert.rejects(c.remove(async () => {
+    for (const name of Object.keys(OWN)) await fs.unlink(path.join(c.prefix, name));
+    await fs.rm(c.directory, { recursive: true });
+    return { code: 4, signal: null };
+  }), /registration removal failed/);
+  for (const [name, text] of Object.entries(OWN)) assert.equal(await fs.readFile(path.join(c.prefix, name), 'utf8'), text);
+  for (const name of Object.keys(PAIR)) assert.equal(await fs.readFile(path.join(c.directory, name + '.js'), 'utf8'), '// ' + name);
+});
+
+test('a foreign stackbite-room stops npm only when this package declares that command', async t => {
+  const commands = { ...OWN, 'stackbite-room.cmd': 'another product' };
+  const pair = await commandFixture(t, PAIR, commands);
+  await assert.rejects(pair.remove(async () => assert.fail('npm would delete the foreign command')), /Foreign npm command preserved/);
+  assert.equal((await fs.stat(pair.packageRoot)).isDirectory(), true);
+  const legacy = await commandFixture(t, LEGACY, commands);
+  await legacy.remove(async () => { await fs.rm(legacy.packageRoot, { recursive: true }); return { code: 0, signal: null }; });
+  await assert.rejects(fs.stat(legacy.packageRoot), { code: 'ENOENT' });
+  for (const c of [pair, legacy]) assert.equal(await fs.readFile(path.join(c.prefix, 'stackbite-room.cmd'), 'utf8'), 'another product');
+});
+
+test('the POSIX stackbite-room link is owned only for the exact declared pair', { skip: process.platform === 'win32' }, async t => {
+  const { ownCommandLink } = require('../lib/uninstall-registration');
+  for (const [bin, target, owned] of [[PAIR, 'stackbite-room', true], [PAIR, 'stackbite', false], [LEGACY, 'stackbite-room', false],
+    [{ ...PAIR, other: 'other.js' }, 'stackbite-room', false]]) {
+    const { prefix, packageRoot } = await freshRegistration(t, 'linux');
+    await fs.writeFile(path.join(packageRoot, 'package.json'), JSON.stringify({ name: 'stackbite', bin }));
+    await fs.mkdir(path.join(packageRoot, 'packaging/npm/bin'), { recursive: true });
+    for (const name of ['stackbite', 'stackbite-room']) await fs.writeFile(path.join(packageRoot, 'packaging/npm/bin', name + '.js'), '');
+    const link = path.join(prefix, 'bin/stackbite-room');
+    await fs.mkdir(path.dirname(link));
+    await fs.symlink(`../lib/node_modules/stackbite/packaging/npm/bin/${target}.js`, link);
+    assert.equal(await ownCommandLink(link, packageRoot, 'linux'), owned);
+  }
+});
+
 async function cachedWithoutNpm(t) {
   const area = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-npm-absent-')));
   t.after(() => fs.rm(area, { recursive: true, force: true }));
