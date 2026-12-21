@@ -1,5 +1,5 @@
 #!/bin/sh
-# StackBite 0.10.0, source commit b70b365caeef12fc43c143149d8506a9825f94da.
+# StackBite 0.10.1, source commit bfe877ba5e11eee85ef61eb242fd8aecab24f836.
 set -eu
 run=yes
 case "${1:-}" in
@@ -10,10 +10,10 @@ esac
 [ "$#" -eq 0 ] || { echo 'Usage: sh install.sh [--no-run]' >&2; exit 2; }
 [ -n "${HOME:-}" ] || { echo 'HOME must be set to install StackBite.' >&2; exit 1; }
 case "$(uname -s):$(uname -m)" in
-    Darwin:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.10.0/stackbite-0.10.0-macos-arm64-b70b365caeef.tar.gz'; expected='d7a73ff46f059d7c5ddec9f704ed90831ae566c2e7c1d27cef00a4d13463c28c'; root='stackbite-0.10.0-macos-arm64-b70b365caeef'; os=darwin ;;
-    Darwin:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.10.0/stackbite-0.10.0-macos-x86_64-b70b365caeef.tar.gz'; expected='fdb0537fd8d29723c39114d237b57752c4eec7cd76163a89b31110837b7bb107'; root='stackbite-0.10.0-macos-x86_64-b70b365caeef'; os=darwin ;;
-    Linux:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.10.0/stackbite-0.10.0-linux-x86_64-b70b365caeef.tar.gz'; expected='3268efb551e47d26574e2c71f6bc58d603a3b5ac918f6972c5dfa5ba16f04f76'; root='stackbite-0.10.0-linux-x86_64-b70b365caeef'; os=linux ;;
-    Linux:aarch64|Linux:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.10.0/stackbite-0.10.0-linux-arm64-b70b365caeef.tar.gz'; expected='5e3fd3c5b8cc03e1d4360def35a48fdde7ae5faa2ddd5fb30ab897399c45baf0'; root='stackbite-0.10.0-linux-arm64-b70b365caeef'; os=linux ;;
+    Darwin:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.10.1/stackbite-0.10.1-macos-arm64-bfe877ba5e11.tar.gz'; expected='86f3e3f8387728707f87c39b46e418b684365205d6b988aa9f15ba80f98c0fcc'; root='stackbite-0.10.1-macos-arm64-bfe877ba5e11'; os=darwin ;;
+    Darwin:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.10.1/stackbite-0.10.1-macos-x86_64-bfe877ba5e11.tar.gz'; expected='8ecde4e396686cf4e28ab1579a5104731201c82a862127d1fe053d328a6b76cf'; root='stackbite-0.10.1-macos-x86_64-bfe877ba5e11'; os=darwin ;;
+    Linux:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.10.1/stackbite-0.10.1-linux-x86_64-bfe877ba5e11.tar.gz'; expected='0aba8fd43e07ba870019405248b900eec410a2fedfe683c55ce80ad627058fea'; root='stackbite-0.10.1-linux-x86_64-bfe877ba5e11'; os=linux ;;
+    Linux:aarch64|Linux:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.10.1/stackbite-0.10.1-linux-arm64-bfe877ba5e11.tar.gz'; expected='306f65e7581df96c02e941928fcb887b411340e1700318f2f0472e54d894e05d'; root='stackbite-0.10.1-linux-arm64-bfe877ba5e11'; os=linux ;;
     *) echo 'StackBite supports macOS arm64/x86_64 and Linux x86_64/arm64.' >&2; exit 1 ;;
 esac
 [ -n "$url" ] || { echo 'This installer has no reviewed release pin for this architecture.' >&2; exit 1; }
@@ -21,7 +21,7 @@ stage=$(mktemp -d "${TMPDIR:-/tmp}/stackbite-install.XXXXXXXX")
 cleanup() { rm -rf "$stage"; }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-printf 'Installing StackBite 0.10.0...\n'
+printf 'Installing StackBite 0.10.1...\n'
 if command -v curl >/dev/null 2>&1; then
     curl -fsSL "$url" -o "$stage/archive.tar.gz"
 elif command -v wget >/dev/null 2>&1; then
