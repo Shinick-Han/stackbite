@@ -1,6 +1,6 @@
 {
   "name": "stackbite",
-  "version": "0.10.3",
+  "version": "0.10.4",
   "description": "Verified native Stackbite CLI bootstrapper",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
