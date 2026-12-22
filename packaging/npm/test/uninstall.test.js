@@ -113,7 +113,7 @@ test('missing runtime resumes only the exact pinned accepted journal capsule wit
   const before = await fs.readFile(journal);
   const calls = [], launch = async (...args) => { calls.push(args); return { code: 2, signal: null }; };
   assert.deepEqual(await resumeWithoutRuntime(['uninstall'], {}, launch, { installRoot: root, platform: 'linux' }), { code: 2, signal: null });
-  assert.deepEqual(calls[0].slice(0, 2), ['sh', [helper]]);
+  assert.deepEqual(calls[0].slice(0, 2), [capsule, ['--internal-uninstall-finalize', journal, 'same-removal']]);
   assert.deepEqual(await fs.readFile(journal), before);
   await fs.writeFile(capsule, 'changed capsule bytes, same file identity');
   await assert.rejects(resumeWithoutRuntime(['uninstall'], {}, launch, { installRoot: root, platform: 'linux' }), /capsule changed/);
@@ -182,7 +182,7 @@ test('missing runtime continues a waived accepted journal only over a validated 
   await fs.writeFile(journal, JSON.stringify(record));
   const before = await fs.readFile(journal);
   assert.deepEqual(await resumeWithoutRuntime(['uninstall'], {}, launch, options), { code: 2, signal: null });
-  assert.deepEqual(calls[0].slice(0, 2), ['sh', [helper]]);
+  assert.deepEqual(calls[0].slice(0, 2), [capsule, ['--internal-uninstall-finalize', journal, 'same-removal']]);
   assert.deepEqual(await fs.readFile(journal), before);
   assert.equal(JSON.parse(before).processes_settled, false);
 });

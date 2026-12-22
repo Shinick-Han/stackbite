@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { inside } = require('./common');
+const { inside, hashFile } = require('./common');
 
 const HELP = ['--help', '-h'];
 const removal = argv => ['uninstall', 'delete'].includes(argv[0]);
@@ -37,16 +37,23 @@ function explain(error, spec, damaged) {
   return error;
 }
 
-async function stageNeeded(journal, staging, request) {
+async function stageNeeded(journal, staging, pending) {
   let record;
   try {
     const info = await fs.lstat(journal);
     if (!info.isFile() || info.size > 8 * 1024 * 1024) return true;
     record = JSON.parse((await fs.readFile(journal, 'utf8')).replace(/^\uFEFF/, ''));
   } catch (error) { return error.code !== 'ENOENT'; }
-  if (request !== undefined && record?.request_id !== request) return false;
   const runtime = record?.parent_resume?.runtime?.path;
   if (typeof runtime !== 'string' || !path.isAbsolute(runtime)) return false;
+  if (pending && record.request_id !== pending.expected.request_id) {
+    // Another request keeps this stage only if it replaced the pending one and its helper runs from here.
+    const { supersedes } = record;
+    if (supersedes?.request_id !== pending.expected.request_id || record.install_identity?.root !== pending.root
+        || supersedes.install_identity?.root !== pending.root
+        || supersedes.install_identity.incarnation !== pending.expected.incarnation
+        || record.parent_resume.runtime.sha256 !== await hashFile(pending.executable)) return false;
+  }
   return [staging, await fs.realpath(staging)].some(root => inside(root, path.resolve(runtime)));
 }
 
@@ -58,6 +65,7 @@ async function remove(argv, spec, damaged, environment, tools, options = {}) {
   const stderr = options.stderr || process.stderr;
   stderr.write(`Stackbite: the installed Stackbite ${spec.version} runtime failed verification (${damaged.reason}) and is not run.\n`
     + 'Stackbite: this command uses a private verified copy of the pinned runtime instead.\n');
+  const expected = apply ? await registrationTools.expectedRemoval(environment, spec.platform) : null;
   const staging = await tools.createStage();
   const outcome = { failed: false, error: undefined };
   let retained = false;
@@ -72,9 +80,13 @@ async function remove(argv, spec, damaged, environment, tools, options = {}) {
     if (!current || current.target !== damaged.target || current.reason !== damaged.reason) {
       throw new Error('Stackbite installation changed while staging its runtime; nothing was run');
     }
+    if (apply && JSON.stringify(await registrationTools.expectedRemoval(environment, spec.platform)) !== JSON.stringify(expected)) {
+      throw new Error('Stackbite removal changed while staging its runtime; nothing was run');
+    }
     const { npm, unavailable } = apply ? await registrationTools.optionalDescriptor(options) : { npm: null, unavailable: null };
     const result = await tools.launchNative(staged.executable, argv, { ...environment,
       ...(npm ? { STACKBITE_NPM_REGISTRATION: JSON.stringify(npm) } : {}),
+      ...(expected ? { STACKBITE_UNINSTALL_EXPECTED: JSON.stringify(expected) } : {}),
       STACKBITE_HOME: path.resolve(staged.payload) }, options);
     retained = await stageNeeded(tools.journal, staging);
     return registrationTools.settleWithoutNpm(argv, result, unavailable, options.platform || process.platform);

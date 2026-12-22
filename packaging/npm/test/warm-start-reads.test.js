@@ -34,13 +34,13 @@ function options(c, value, counter, extra = {}) {
 const pinned = value => Object.keys(value.files).filter(name => !['SHA256SUMS.json', 'SHA256SUMS'].includes(name));
 async function warmRun(c, value, counter) {
   reads.length = 0; hashed.length = 0;
-  assert.deepEqual(await main(['--status'], options(c, value, counter)), { code: 0, signal: null });
+  assert.deepEqual(await main(['room', 'list'], options(c, value, counter)), { code: 0, signal: null });
   return { reads: [...reads], hashed: [...hashed] };
 }
 
 test('a warm app/ runtime start shares one locator read per decision and still hashes every pinned member', async t => {
   const c = await area(t), value = fixture(platform), counter = { downloads: 0, maintenance: [], launches: [] };
-  await main(['--status'], options(c, value, counter, { publishImpl: publishFixture }));
+  await main(['room', 'list'], options(c, value, counter, { publishImpl: publishFixture }));
   assert.equal(counter.downloads, 1);
   const [name] = await fs.readdir(c.app);
   const target = path.join(c.app, name), locator = await writeLocator(c.root, target, path.join(c.directory, 'state'));
@@ -59,7 +59,7 @@ test('a warm app/ runtime start shares one locator read per decision and still h
 test('a cached package asks its verified engine to align an older profile command', async t => {
   const c = await area(t), value = fixture(platform);
   const counter = { downloads: 0, maintenance: [], launches: [] };
-  await main(['--status'], options(c, value, counter, { publishImpl: publishFixture }));
+  await main(['room', 'list'], options(c, value, counter, { publishImpl: publishFixture }));
   const [name] = await fs.readdir(c.app);
   const target = path.join(c.app, name), state = path.join(c.directory, 'state');
   const locator = await writeLocator(c.root, target, state);
@@ -98,8 +98,8 @@ test('a cached package asks its verified engine to align an older profile comman
   await main(['setup', '--check'], config);
   assert.deepEqual(seen, []);
   assert.equal(await fs.readFile(shim, 'utf8'), launcher(old));
-  assert.deepEqual(await main(['--status'], config), { code: 0, signal: null });
-  assert.deepEqual(seen, [['--record-install', target, '-', 'reconcile'], ['--status']]);
+  assert.deepEqual(await main(['room', 'list'], config), { code: 0, signal: null });
+  assert.deepEqual(seen, [['--record-install', target, '-', 'reconcile'], ['room', 'list']]);
   assert.equal(await fs.readFile(shim, 'utf8'), launcher(target));
   assert.equal(JSON.parse(await fs.readFile(locator, 'utf8')).installation_id, ID);
 });
@@ -116,8 +116,28 @@ test('a warm locator-selected home reads its selection once and still refuses da
   assert.deepEqual(counter.launches.map(launch => launch.executable),
     [path.join(home, platform === 'win32' ? 'stackbite.exe' : 'stackbite')]);
   await fs.writeFile(path.join(home, 'runtime', 'owned.txt'), 'changed');
-  await assert.rejects(main(['--status'], options(c, value, counter)), /SHA-256 mismatch: runtime\/owned.txt/);
+  await assert.rejects(main(['room', 'list'], options(c, value, counter)), /SHA-256 mismatch: runtime\/owned.txt/);
   assert.equal(counter.downloads, 0);
   assert.deepEqual(counter.maintenance, []);
   assert.equal(counter.launches.length, 1);
+});
+
+test('read-only commands publish nothing over a warm runtime and leave no preparation', async t => {
+  const c = await area(t), value = fixture(platform), counter = { downloads: 0, maintenance: [], launches: [] };
+  await main(['room', 'list'], options(c, value, counter, { publishImpl: publishFixture }));
+  const [name] = await fs.readdir(c.app);
+  const old = path.join(c.app, 'old');
+  await fs.mkdir(old);
+  await fs.writeFile(path.join(old, 'portable.json'), JSON.stringify({ version: '0.6.0' }));
+  const locator = await writeLocator(c.root, old, path.join(c.directory, 'state')), before = await fs.readFile(locator);
+  await fs.rm(path.join(c.root, '.stackbite-update'), { recursive: true });
+  const readOnly = [['--version'], ['--status'], ['--help'], ['-h'], ['--state-path'], ['--json', '--status']];
+  for (const argv of readOnly) await main(argv, options(c, value, counter));
+  assert.deepEqual(counter.launches.slice(1).map(launch => launch.argv), readOnly);
+  assert.deepEqual(counter.maintenance, []);
+  assert.deepEqual(await fs.readFile(locator), before);
+  await assert.rejects(fs.lstat(path.join(c.root, '.stackbite-update')), { code: 'ENOENT' });
+  const target = path.join(c.app, name);
+  for (const argv of [['room', '--status'], ['--port', '1']]) await main(argv, options(c, value, counter));
+  assert.deepEqual(counter.maintenance.map(item => item.argv), Array(2).fill(['--record-install', target, '-', target, 'cache']));
 });

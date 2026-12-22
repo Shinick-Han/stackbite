@@ -269,7 +269,7 @@ test('normal global npm setup persists the validated raw descriptor; spoofed env
     node: await fs.realpath(nodeExecutable), cli: await fs.realpath(npmCli) });
   const nextNode = path.join(tools, 'next-node');
   await fs.writeFile(nextNode, 'another inert node identity');
-  await main(['--status'], { ...options, nodeExecutable: nextNode,
+  await main(['room', 'list'], { ...options, nodeExecutable: nextNode,
     environment: { ...c.environment, STACKBITE_STATE_DIR: path.join(c.area, 'temporary-state') } });
   const refreshed = JSON.parse(await fs.readFile(path.join(c.root, 'default-install.json'), 'utf8'));
   assert.deepEqual({ ...refreshed, npm_registration: locator.npm_registration }, locator);
@@ -314,11 +314,11 @@ for (const kind of ['temporary-state', 'default-control', 'direct-home', 'cache-
     const maintenanceBefore = calls.filter(call => call.args[0] === '--record-install').length;
     const next = fixture(process.platform, {}, { [process.platform === 'win32' ? 'install.ps1' : 'install.sh']: Buffer.from('# inert installer'),
       'runtime/next.txt': Buffer.from('separate pinned cache') }, process.arch);
-    await main(['--status'], { ...options, environment, ...(kind === 'cache-miss' ? { manifest: next.manifest } : {}),
+    await main(['room', 'list'], { ...options, environment, ...(kind === 'cache-miss' ? { manifest: next.manifest } : {}),
       async downloadImpl(spec, archive) { assert.equal(kind, 'cache-miss'); await fs.writeFile(archive, next.bytes); } });
     assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), prior);
     assert.equal(calls.filter(call => call.args[0] === '--record-install').length - maintenanceBefore, kind === 'cache-miss' ? 1 : 0);
-    assert.deepEqual(calls.at(-1).args, ['--status']);
+    assert.deepEqual(calls.at(-1).args, ['room', 'list']);
     assert.equal(calls.at(-1).environment.STACKBITE_STATE_DIR, environment.STACKBITE_STATE_DIR);
     if (kind === 'temporary-state') {
       await assert.rejects(fs.stat(environment.STACKBITE_STATE_DIR), { code: 'ENOENT' });

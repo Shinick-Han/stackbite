@@ -1,6 +1,6 @@
 # StackBite through npm and npx
 
-StackBite 0.10.5 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
+StackBite 0.10.6 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
 with glibc 2.28 or newer, and macOS Apple Silicon and Intel (macOS 13+).
 Node.js 22 or newer is required.
 The current [Node.js LTS](https://nodejs.org/en/download) is recommended.
@@ -133,9 +133,14 @@ launches can run offline.
 
 ## Existing data and processes
 
-`STACKBITE_STATE_DIR` is the explicit state override. The native runtime owns
-state discovery and migration for npm and direct launches, reuses existing
-configured state, and keeps live databases, authentication and records in place.
+`STACKBITE_STATE_DIR` is the explicit state override. If several hosts share your home
+directory, set it to a different directory on each host, for example
+`/var/tmp/$USER/stackbite`: one host at a time can run StackBite on a state directory.
+To share one, run `stackbite stop` on the old host before you start on the next.
+
+The native runtime owns state discovery and migration for npm and direct launches,
+reuses existing configured state, and keeps live databases, authentication and records
+in place.
 New state uses `%LOCALAPPDATA%\Stackbite\state` or
 `${XDG_STATE_HOME:-~/.local/state}/stackbite`. Installing or launching the npm
 package does not stop an existing backend; check the connected server's

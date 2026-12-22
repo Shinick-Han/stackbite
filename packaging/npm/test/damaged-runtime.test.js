@@ -228,9 +228,43 @@ test('an accepted journal with its verified capsule still resumes without obtain
   await fs.writeFile(helper, '#!/bin/sh\n'); await fs.writeFile(capsule, 'capsule');
   const sha = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex');
   await fs.writeFile(fixed.journal, JSON.stringify({ schema: 'stackbite.uninstall.v1', accepted: true, processes_settled: true,
-    install_identity: { root: fixed.root }, recovery_command: ['sh', helper],
+    request_id: 'damaged-request', install_identity: { root: fixed.root }, recovery_command: ['sh', helper],
     helper_files: [{ path: helper, sha256: await sha(helper) }, { path: capsule, sha256: await sha(capsule) }] }));
   const attempt = run(fixed, { downloadImpl: () => assert.fail('the capsule route downloaded a runtime') });
   assert.deepEqual(await main(['uninstall'], attempt.value), { code: 0, signal: null });
-  assert.deepEqual([attempt.calls[0].executable, attempt.calls[0].args], ['sh', [helper]]);
+  assert.deepEqual([attempt.calls[0].executable, attempt.calls[0].args], [capsule,
+    ['--internal-uninstall-finalize', fixed.journal, 'damaged-request']]);
+});
+
+const expectation = call => call.environment.STACKBITE_UNINSTALL_EXPECTED;
+
+test('the native removal is told which journal npm saw, by an installed and by a private runtime', async t => {
+  for (const damage of [false, true]) {
+    const fixed = await damaged(t, 'linux', { damage });
+    fixed.base.environment = { ...fixed.environment, STACKBITE_UNINSTALL_EXPECTED: '{"pending":true}' };
+    const told = async argv => {
+      const attempt = run(fixed);
+      await main(argv, attempt.value);
+      return expectation(attempt.calls[0]);
+    };
+    assert.equal(await told(['uninstall', '--preview']), undefined);
+    assert.deepEqual(JSON.parse(await told(['uninstall'])), { pending: false });
+    const saved = { schema: 'stackbite.uninstall.v1', request_id: 'seen', phase: 'stopped' };
+    await fs.writeFile(fixed.journal, JSON.stringify(saved));
+    assert.deepEqual(JSON.parse(await told(['uninstall'])), { request_id: 'seen', incarnation: null, state: null, remove_data: null });
+    await fs.writeFile(fixed.journal, JSON.stringify({ ...saved, state: '/state', remove_data: false, install_identity: { incarnation: 'c'.repeat(32) } }));
+    assert.deepEqual(JSON.parse(await told(['uninstall'])), { request_id: 'seen', incarnation: 'c'.repeat(32), state: '/state', remove_data: false });
+    await fs.writeFile(fixed.journal, 'not json');
+    await assert.rejects(main(['uninstall'], inert(fixed).value), SyntaxError);
+  }
+});
+
+test('a removal that appears while the private copy is staged is not continued by it', async t => {
+  const fixed = await damaged(t, 'linux');
+  const attempt = run(fixed, {
+    async downloadImpl(spec, archive) {
+      await fs.writeFile(fixed.journal, JSON.stringify({ schema: 'stackbite.uninstall.v1', request_id: 'appeared' }));
+      await fs.writeFile(archive, fixed.sample.bytes);
+    }, spawnImpl: () => assert.fail('another removal was continued') });
+  await assert.rejects(main(['uninstall'], attempt.value), /removal changed while staging its runtime; nothing was run/);
 });

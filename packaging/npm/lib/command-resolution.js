@@ -165,15 +165,22 @@ function newer(a, b) {
   return false;
 }
 
-async function profileNeedsRepair(saved, target, spec, environment, root) {
+/** Whether the locator still names an older image under `app`, although this release is there already. */
+async function olderManagedImage(saved, target, spec, environment, root) {
+  const windows = spec.platform === 'win32';
+  if (variable(environment, 'STACKBITE_NPM_KEEP_LAUNCHERS', windows)) return false;
+  return typeof saved.home === 'string' && path.isAbsolute(saved.home)
+    && folded(saved.home, windows) !== folded(target, windows)
+    && await sameDirectory(path.dirname(saved.home), path.join(root, 'app'), windows)
+    && newer(spec.version, (await jsonFile(path.join(saved.home, 'portable.json')))?.version);
+}
+
+async function profileNeedsRepair(saved, spec, environment, root) {
   const windows = spec.platform === 'win32';
   if (variable(environment, 'STACKBITE_NPM_KEEP_LAUNCHERS', windows)) return false;
   if (['version', 'commit', 'updated_at'].some(key => Object.hasOwn(saved, key))) return true;
   const app = path.join(root, 'app');
   const managedImage = home => sameDirectory(path.dirname(home), app, windows);
-  if (folded(saved.home, windows) !== folded(target, windows)
-      && await managedImage(saved.home)
-      && newer(spec.version, (await jsonFile(path.join(saved.home, 'portable.json')))?.version)) return true;
   const profile = variable(environment, windows ? 'USERPROFILE' : 'HOME', windows) || require('node:os').homedir();
   const directory = path.join(profile, '.local', 'bin');
   for (const name of windows ? ['stackbite-portable.cmd', 'stackbite.cmd'] : ['stackbite']) {
@@ -272,4 +279,4 @@ async function reportCommandResolution(options) {
   } catch { return null; }
 }
 
-module.exports = { profileNeedsRepair, reportCommandResolution, inspectCommandResolution, describeFinding, managedLauncher, pathCommands };
+module.exports = { olderManagedImage, profileNeedsRepair, reportCommandResolution, inspectCommandResolution, describeFinding, managedLauncher, pathCommands };

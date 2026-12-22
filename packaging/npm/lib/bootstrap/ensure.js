@@ -10,7 +10,7 @@ const { cacheDirectory, existingCacheDirectory, resolveCacheDirectory } = requir
 const timing = require('../startup-timing');
 const payloadProof = require('../payload-proof');
 const { createStage, removeStage, settleCleanup, debtReporter } = require('../stage-cleanup');
-const { profileNeedsRepair, reportCommandResolution } = require('../command-resolution');
+const { olderManagedImage, profileNeedsRepair, reportCommandResolution } = require('../command-resolution');
 const { validatePayload } = require('./payload');
 const { installationRoot, selectedDirectory, reachedRoot } = require('./layout');
 const { admitPublication } = require('./admission');
@@ -21,24 +21,28 @@ async function publishCache(payload, target, spec, options) {
   const root = installationRoot(options.environment, spec.platform);
   const locator = onceLocator(root);
   await assertBaseline(options.environment, spec.platform, locator);
-  let migrate = false;
-  const saved = options.existing ? await locator() : undefined;
-  if (saved !== undefined) {
+  let word = options.readOnly ? 'stage' : 'cache', migrate = false;
+  const saved = options.existing || options.setup ? await locator() : undefined;
+  // An image of this release outside `app` runs in place; selecting would only copy it.
+  if (options.setup && saved !== undefined && (!options.existing || payload === target)) word = 'select';
+  else if (options.existing && saved === undefined) migrate = true;
+  else if (options.existing) {
     const descriptor = options.environment.STACKBITE_NPM_REGISTRATION;
     migrate = previousCacheHome(saved.home, options.cache, spec.platform)
-      || !!await formerSelection(saved, options.environment, spec);
+      || !!await formerSelection(saved, options.environment, spec)
+      || await olderManagedImage(saved, payload, spec, options.environment, root);
     if (!migrate && typeof saved.home === 'string' && path.isAbsolute(saved.home)
         && typeof saved.state === 'string' && path.isAbsolute(saved.state) && /^[a-f0-9]{32}$/.test(saved.installation_id)
         && (!descriptor || JSON.stringify(saved.npm_registration) === JSON.stringify(JSON.parse(descriptor)))) {
-      if (await profileNeedsRepair(saved, payload, spec, options.environment, root)) {
+      if (await profileNeedsRepair(saved, spec, options.environment, root)) {
         await repairLaunchers(payload, spec, options);
       }
       return;
     }
   }
   const engine = path.join(payload, 'stackbite' + (spec.platform === 'win32' ? '.exe' : ''));
-  const argv = options.existing && !migrate ? ['--record-install', target]
-    : ['--record-install', target, '-', payload, 'cache'];
+  const argv = options.existing && !migrate && word === 'cache' ? ['--record-install', target]
+    : ['--record-install', target, '-', payload, word];
   const result = await launchNative(engine, argv, { ...options.environment, STACKBITE_HOME: payload }, options);
   if (result.code !== 0 || result.signal) fail('Runtime publication was refused');
 }
@@ -53,7 +57,7 @@ async function repairLaunchers(home, spec, options) {
 }
 
 async function ensureBinary(spec, { cache = cacheDirectory(), runtime = null, downloadImpl = download, extractImpl = extractArchive,
-  checkOnly = false, reportCached = false, reuseSelected = false, progress = () => {},
+  checkOnly = false, readOnly = false, reportCached = false, reuseSelected = false, progress = () => {},
   environment = process.env, publishImpl = publishCache, registrationSource = null, ...options } = {}) {
   cache = await resolveCacheDirectory(cache);
   environment = { ...environment };
@@ -66,7 +70,10 @@ async function ensureBinary(spec, { cache = cacheDirectory(), runtime = null, do
   const legacy = path.join(cache, `v1-${cacheKey}`);
   const runtimeSelected = await selectedDirectory(runtime, environment, spec.platform);
   const target = runtimeSelected ? await pinnedTarget(runtime, spec) : path.join(runtime, runtimeName(spec));
-  const preparation = !checkOnly ? await reservePreparation(environment, spec.platform, target, registrationSource) : null;
+  let preparation = null;
+  const prepare = async () => { preparation = await reservePreparation(environment, spec.platform, target, registrationSource); };
+  if (!checkOnly && !readOnly) await prepare();
+  const publication = { ...options, environment, cache, setup: reportCached, readOnly };
   const primary = { failed: false, error: undefined };
   const reportDebt = options.cleanupReport || debtReporter(options.stderr || process.stderr);
   const settled = (installed, repair = false) => commandResolution(installed, spec, environment, {
@@ -88,18 +95,19 @@ async function ensureBinary(spec, { cache = cacheDirectory(), runtime = null, do
         : payloadProof.select(environment, await reachedRoot(environment, spec.platform));
       const installed = { home, executable: await validatePayload(home, spec, { proof }) };
       if (proof?.taken) timing.mark(environment, 'launcher.payload_proof');
-      if (!checkOnly) await publishImpl(home, target, spec, { ...options, environment, cache, existing: true });
+      if (!checkOnly && !readOnly) await publishImpl(home, target, spec, { ...publication, existing: true });
       if (checkOnly || reportCached) progress('ready');
       return reportCached ? settled(installed, !checkOnly) : installed;
     }
     if (checkOnly) throw notCached();
+    if (readOnly) await prepare();
     const previous = await previousImage(legacy, cache, spec) || await verifiedImage(former, spec);
     if (previous) {
       progress('publish');
       await admitPublication(environment, spec.platform);
       await assertBaseline(environment, spec.platform);
       if (registrationSource) await registrationSource.validate();
-      await publishImpl(previous, target, spec, { ...options, environment, cache, existing: false });
+      await publishImpl(previous, target, spec, { ...publication, existing: false });
       progress('validate-published');
       const installed = { home: target, executable: await validatePayload(target, spec) };
       progress('ready');
@@ -116,7 +124,7 @@ async function ensureBinary(spec, { cache = cacheDirectory(), runtime = null, do
       await admitPublication(environment, spec.platform);
       await assertBaseline(environment, spec.platform);
       if (registrationSource) await registrationSource.validate();
-      await publishImpl(payload, target, spec, { ...options, environment, cache, existing: false });
+      await publishImpl(payload, target, spec, { ...publication, existing: false });
       progress('validate-published');
       const installed = { home: target, executable: await validatePayload(target, spec) };
       progress('ready');

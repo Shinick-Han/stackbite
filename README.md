@@ -29,7 +29,7 @@ You can also download a native archive from the
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
 (Linux, macOS). That route needs neither Node.js nor Python.
 
-Current release: **0.10.5**
+Current release: **0.10.6**
 
 | Platform | Runtime |
 | --- | --- |
@@ -37,9 +37,9 @@ Current release: **0.10.5**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.10.5 bundles are built from runtime source `14b87fa8ad1f`.
+All six 0.10.6 bundles are built from runtime source `6e58d29865ec`.
 Alpine/musl bundles are not supplied. The
-[0.10.5 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.10.5)
+[0.10.6 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.10.6)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
@@ -179,6 +179,9 @@ into prompts or logs.
 - **Your data stays local.** Rooms, Seats, messages and settings are stored on your
   machine and StackBite sends no telemetry. It contacts GitHub only for releases and
   updates, and the SSH hosts you add. Provider CLIs send data to their own services.
+- **One home on several hosts.** One host at a time can run StackBite on a state
+  directory. If your home directory is shared, set `STACKBITE_STATE_DIR` to a different
+  directory on each host, or run `stackbite stop` on one host before you start on the next.
 
 ## Updates and recovery
 

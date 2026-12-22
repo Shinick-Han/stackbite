@@ -63,7 +63,7 @@ test('a finished removal the engine recorded under the real root admits the next
   await record(c.realRoot);
   assert.deepEqual(await main(['setup'], settings(c, calls)), { code: 0, signal: null });
   const target = path.join(c.root, 'app', c.name);
-  assert.deepEqual(calls.map(call => call.argv), [['--record-install', target, '-', calls[0].argv[3], 'cache']]);
+  assert.deepEqual(calls.map(call => call.argv), [['--record-install', target, '-', calls[0].argv[3], 'select']]);
   assert.deepEqual(JSON.parse(calls[0].environment.STACKBITE_INSTALL_BASELINE), { root: c.root, incarnation: CURRENT });
   assert.equal((await fs.lstat(c.alias)).isSymbolicLink(), true);
   assert.deepEqual(await fs.readdir(path.join(c.realRoot, 'app')), [c.name]);
@@ -103,12 +103,12 @@ test('a former-host cache selection moves under the locator state reached throug
   await fs.writeFile(locator, JSON.stringify(saved));
   const moved = settings(c, calls, { environment: { ...c.environment, STACKBITE_STATE_DIR: state },
     spawnImpl: engine(c, calls, async target => fs.writeFile(locator, JSON.stringify({ ...saved, home: target }))) });
-  await main(['--status'], moved);
-  assert.deepEqual(calls.map(call => call.argv), [['--record-install', durable, '-', durable, 'cache'], ['--status']]);
+  await main(['room', 'list'], moved);
+  assert.deepEqual(calls.map(call => call.argv), [['--record-install', durable, '-', durable, 'cache'], ['room', 'list']]);
   await fs.writeFile(locator, JSON.stringify(saved));
   calls.length = 0;
-  await main(['--status'], settings(c, calls, { environment: { ...c.environment, STACKBITE_STATE_DIR: path.join(c.alias, 'run-state') } }));
-  assert.deepEqual(calls.map(call => call.argv), [['--status']]);
+  await main(['room', 'list'], settings(c, calls, { environment: { ...c.environment, STACKBITE_STATE_DIR: path.join(c.alias, 'run-state') } }));
+  assert.deepEqual(calls.map(call => call.argv), [['room', 'list']]);
 });
 
 test('a missing runtime resumes the capsule the engine pinned under the real root', posix, async t => {
@@ -123,7 +123,7 @@ test('a missing runtime resumes the capsule the engine pinned under the real roo
   const calls = [], launch = async (...args) => { calls.push(args.slice(0, 2)); return { code: 2, signal: null }; };
   const options = { platform: 'linux' };
   assert.deepEqual(await resumeWithoutRuntime(['uninstall'], c.environment, launch, options), { code: 2, signal: null });
-  assert.deepEqual(calls, [['sh', [helper]]]);
+  assert.deepEqual(calls, [[capsule, ['--internal-uninstall-finalize', journal, 'linked-home']]]);
   assert.deepEqual(await fs.readFile(journal), before);
   await fs.writeFile(helper, 'replaced');
   await assert.rejects(resumeWithoutRuntime(['uninstall'], c.environment, launch, options), /capsule changed/);

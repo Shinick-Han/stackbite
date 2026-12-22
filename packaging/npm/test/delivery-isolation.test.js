@@ -196,12 +196,22 @@ test('a journal changed while staging is not continued by the staged runtime', a
 for (const platform of ['win32', 'linux']) {
   test(`${platform}: a helper handed the removal keeps its staged runtime; finished or foreign handoffs do not`, async t => {
     const base = await deliveryFixture(t, platform), sample = fixture(platform);
+    const replacement = (changes, supersedes = {}, sha256 = digest(sample.files[sample.image])) => (record, executable) => ({ ...record,
+      request_id: 'replacement', supersedes: { request_id: record.request_id, install_identity: record.install_identity, ...supersedes },
+      parent_resume: { state: 'waiting', runtime: { path: executable, sha256 } }, ...changes });
     const cases = [
       { name: 'waiting helper', keep: true, write: (record, executable) => ({ ...record,
         parent_resume: { state: 'waiting', runtime: { path: executable, sha256: digest(sample.files[sample.image]) } } }) },
       { name: 'finalized', keep: false, write: null },
       { name: 'other request', keep: false, write: (record, executable) => ({ ...record, request_id: 'other',
         parent_resume: { state: 'waiting', runtime: { path: executable } } }) },
+      { name: 'its own replacement', keep: true, write: replacement({}) },
+      { name: 'its own replacement after the locator was deleted', keep: true,
+        write: replacement({ install_identity: { root: base.root, incarnation: 'f'.repeat(32) } }) },
+      { name: 'a replacement of another request', keep: false, write: replacement({}, { request_id: 'third' }) },
+      { name: 'a replacement in another installation', keep: false,
+        write: replacement({ install_identity: { root: path.join(base.area, 'elsewhere'), incarnation: INCARNATION } }) },
+      { name: 'a replacement with another helper image', keep: false, write: replacement({}, {}, 'e'.repeat(64)) },
       { name: 'installed runtime', keep: false, write: record => ({ ...record,
         parent_resume: { state: 'waiting', runtime: { path: path.join(base.area, 'old-payload', sample.image) } } }) }
     ];
@@ -264,4 +274,140 @@ test('the ZIP stand-in extracts exactly the pinned members, as native tar does w
   const { zipTarStandIn } = require('./fixtures');
   assert.equal(await new Promise(resolve => zipTarStandIn('tar', ['-xf', archive, '-C', target]).once('close', resolve)), 1);
   assert.deepEqual(await fs.readdir(hostile), ['inner']);
+});
+
+// A journal as the engine leaves it: every pin has its identity, and the saved command can be started.
+async function savedCommand(t, platform = 'linux') {
+  const base = await deliveryFixture(t, platform), state = path.join(base.area, 'state');
+  const pin = async (file, bytes) => {
+    if (bytes !== undefined) await fs.writeFile(file, bytes);
+    const info = await fs.lstat(file, { bigint: true });
+    return { path: file, identity: { device: String(info.dev), inode: String(info.ino) },
+      ...(info.isFile() ? { sha256: digest(await fs.readFile(file)) } : {}) };
+  };
+  const helper = base.journal.replace(/\.json$/, '.sh'), capsule = base.journal.replace(/\.json$/, '.cleanup');
+  const record = { ...base.record, phase: 'deferred', state, remove_data: true, processes_settled: true,
+    recovery_command: ['sh', helper], helper_files: [await pin(helper, '#!/bin/sh\n'), await pin(capsule, 'inert capsule')],
+    files: [await pin(path.join(base.area, 'product-file'), 'product')], directories: [await pin(base.root)] };
+  // The engine writes both numbers as JSON numbers, whatever their size.
+  const save = value => fs.writeFile(base.journal, JSON.stringify(value).replace(/"(device|inode)":"(\d+)"/g, '"$1":$2'));
+  await save(record);
+  return { ...base, state, record, save, pin, helper, capsule };
+}
+const elsewhere = pin => ({ ...pin, identity: { ...pin.identity, device: String(BigInt(pin.identity.device) ^ 1n) } });
+async function removal(base, { argv = ['uninstall'], platform = 'linux', overrides = {} } = {}) {
+  const sample = fixture(platform), run = options(platform, sample, base, overrides);
+  const result = await main(argv, run.value).catch(error => error);
+  return { ...run, result };
+}
+function startedSavedCommand(base, run, name) {
+  assert.equal(run.stages.length, 0, name);
+  assert.deepEqual(run.calls.map(call => [call.executable, call.args]),
+    [[base.capsule, ['--internal-uninstall-finalize', base.journal, 'delivery-request']]], name);
+}
+function reachedRuntime(base, run, argv, record, name) {
+  assert.equal(run.stages.length, 1, name + ': ' + run.result?.message);
+  assert.deepEqual(run.calls.map(call => call.args), [argv], name);
+  assert.ok(run.calls[0].executable.startsWith(run.stages[0]), name);
+  assert.deepEqual(JSON.parse(run.calls[0].environment.STACKBITE_UNINSTALL_EXPECTED), { request_id: 'delivery-request',
+    incarnation: INCARNATION, state: record.state, remove_data: record.remove_data }, name);
+}
+
+test('a journal that only the new runtime can finish reaches it with the typed command; every other one keeps its own', async t => {
+  const base = await savedCommand(t), { record } = base, [product] = record.files, [root] = record.directories;
+  startedSavedCommand(base, await removal(base), 'unchanged');
+  const node = await base.pin(path.join(base.area, 'node'), 'node'), gone = { ...elsewhere(product), path: path.join(base.area, 'gone') };
+  const registration = { root: base.root, root_identity: root.identity, prefix: base.area,
+    prefix_identity: (await base.pin(base.area)).identity, package: product, tools: { node, cli: node } };
+  for (const [name, changes] of Object.entries({ 'npm pins in place': { npm_registration: registration },
+    'a file that is gone': { files: [gone] }, 'an absent root': { npm_registration_absent: { root: gone.path, root_identity: null } } })) {
+    await base.save({ ...record, ...changes });
+    startedSavedCommand(base, await removal(base), name);
+  }
+  const moved = elsewhere(root).identity;
+  const cases = { 'an integration': { remaining: [{ kind: 'integration', provider: 'cursor', reason: 'x' }] },
+    'remounted before': { remounted: true }, files: { files: [elsewhere(product)] },
+    helper_files: { helper_files: [record.helper_files[0], elsewhere(record.helper_files[1])] },
+    source_cleanup_pins: { source_cleanup_pins: [elsewhere(product)] }, directories: { directories: [elsewhere(root)] },
+    'no pinned capsule': { helper_files: record.helper_files.slice(0, 1) },
+    'npm root': { npm_registration: { ...registration, root_identity: moved } },
+    'npm prefix': { npm_registration_absent: { prefix: base.area, prefix_identity: moved } },
+    'npm package': { npm_cleanup_debt: { ...registration, tools: undefined, package: elsewhere(product) } },
+    'npm tool': { npm_registration: { ...registration, tools: { node, cli: elsewhere(node) } } },
+    'npm command': { npm_registration: { ...registration, recovery_files: [elsewhere(product)] } },
+    'npm retained path': { npm_cleanup_debt: { ...registration, retained_paths: [elsewhere(root)] } } };
+  for (const [name, changes] of Object.entries(cases)) {
+    await base.save({ ...record, ...changes });
+    const before = await fs.readFile(base.journal);
+    reachedRuntime(base, await removal(base), ['uninstall'], record, name);
+    assert.deepEqual(await fs.readFile(base.journal), before, name);
+  }
+  for (const [saved, argv] of [[true, ['uninstall', '--keep-data']], [false, ['uninstall', '--yes']]]) {
+    await base.save({ ...record, remove_data: saved });
+    reachedRuntime(base, await removal(base, { argv }), argv, { ...record, remove_data: saved }, 'policy ' + saved);
+  }
+  await base.save({ ...record, remove_data: false });
+  startedSavedCommand(base, await removal(base, { argv: ['uninstall', '--keep-data'] }), 'the same policy');
+});
+
+test('a pin that cannot be read goes to the new runtime, one that is gone does not, and devices are compared exactly', async t => {
+  const base = await savedCommand(t), [product] = base.record.files, lstat = fs.lstat;
+  let answer = null;
+  t.mock.method(fs, 'lstat', async (file, ...rest) => {
+    const info = await lstat(file, ...rest);
+    if (file !== product.path || !answer) return info;
+    if (typeof answer === 'string') throw Object.assign(new Error(answer), { code: answer });
+    return Object.assign(info, { dev: answer });
+  });
+  for (const code of ['EACCES', 'EIO', 'ESTALE']) {
+    answer = code;
+    reachedRuntime(base, await removal(base), ['uninstall'], base.record, code);
+  }
+  answer = 'ENOENT';
+  startedSavedCommand(base, await removal(base), 'ENOENT');
+  answer = 2n ** 53n + 1n;
+  await base.save({ ...base.record, files: [{ ...product, identity: { ...product.identity, device: String(answer) } }] });
+  startedSavedCommand(base, await removal(base), 'above 2^53');
+  await base.save({ ...base.record, files: [{ ...product, identity: { ...product.identity, device: String(answer - 1n) } }] });
+  reachedRuntime(base, await removal(base), ['uninstall'], base.record, 'one below');
+});
+
+test('on Windows the short volume number of Node is the one the engine recorded; an old capsule goes to the new runtime', async t => {
+  const { mayStartSavedCommand } = require('../lib/uninstall-registration');
+  const base = await savedCommand(t), [product] = base.record.files;
+  const allowed = record => mayStartSavedCommand(record, JSON.stringify(record), ['uninstall'], { STACKBITE_STATE_DIR: base.state }, 'win32');
+  const volume = device => ({ ...base.record, files: [{ ...product, identity: { ...product.identity, device: String(device) } }] });
+  const low = BigInt.asUintN(32, BigInt(product.identity.device));
+  assert.equal(await allowed(volume((0x5a5an << 32n) | low)), true);
+  assert.equal(await allowed(volume((0x5a5an << 32n) | (low ^ 1n))), false);
+  assert.equal(await allowed({ ...base.record, native_capsule: { path: 'C:\\old' } }), false);
+});
+
+test('the saved command starts only for a state that is certain, and with the request that was checked', async t => {
+  const base = await savedCommand(t), { record } = base, preferences = path.join(base.root, 'launch-preferences.json');
+  const selected = value => ({ ...base, environment: { ...base.environment, STACKBITE_STATE_DIR: value } });
+  startedSavedCommand(base, await removal(selected(base.state)), 'named state');
+  for (const value of ['', path.join(base.area, 'other')]) {
+    reachedRuntime(base, await removal(selected(value)), ['uninstall'], record, 'state ' + JSON.stringify(value));
+  }
+  await fs.writeFile(preferences, '{}');
+  reachedRuntime(base, await removal(base), ['uninstall'], record, 'saved preferences');
+  await fs.unlink(preferences);
+  await fs.writeFile(path.join(base.root, 'default-install.json'), 'not json');
+  assert.equal((await removal(base)).calls.length, 0, 'unreadable locator');
+  await fs.unlink(path.join(base.root, 'default-install.json'));
+  reachedRuntime(base, await removal(base), ['uninstall'], record, 'no locator, another state');
+  await base.save({ ...record, state: path.join(base.environment.HOME, '.local', 'state', 'stackbite') });
+  startedSavedCommand(base, await removal(base), 'no locator, the default state');
+
+  const read = fs.readFile;
+  t.mock.method(fs, 'readFile', async (file, ...rest) => {
+    const bytes = await read(file, ...rest);
+    if (file === base.capsule) {
+      await fs.writeFile(base.helper, '#!/bin/sh\n# the script of another request\n');
+      await base.save({ ...record, request_id: 'another-request', remove_data: false });
+    }
+    return bytes;
+  });
+  startedSavedCommand(base, await removal(base), 'replaced after the check');
 });

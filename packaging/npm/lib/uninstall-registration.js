@@ -535,10 +535,12 @@ async function resumeWithoutRuntime(argv, environment, launch, options = {}) {
   const platform = options.platform || process.platform;
   const root = await realRoot(options.installRoot || path.join(productData(environment, platform).data, platform === 'win32' ? 'Stackbite' : 'stackbite'));
   const journal = path.join(root, '.stackbite-uninstall.json');
-  const record = await readRemovalJournal(journal);
-  if (record === undefined) return null;
+  const saved = await readRemovalJournal(journal);
+  if (saved === undefined) return null;
+  const { record, text } = saved;
   if (record.schema !== 'stackbite.uninstall.v1' || !record.accepted || !processesDone(record)
-      || record.install_identity?.root !== root) return null;
+      || record.install_identity?.root !== root
+      || !await mayStartSavedCommand(record, text, argv, environment, platform)) return null;
   const recovery = recoveryCommand(record, journal, platform);
   if (recovery === null) return null;
   const { selected, helper, pin } = recovery;
@@ -546,8 +548,71 @@ async function resumeWithoutRuntime(argv, environment, launch, options = {}) {
   if (!await soleRegularFile(helper, info, 128 * 1024) || await sha256File(helper) !== pin.sha256) {
     throw new Error('Removal capsule changed; preserved');
   }
-  if (platform !== 'win32') await assertShellCapsule(record, journal);
-  return launch(selected[0], selected.slice(1), environment, options);
+  if (platform === 'win32') return launch(selected[0], selected.slice(1), environment, options);
+  // The script behind the saved command belongs to the request that wrote it last; the capsule checks the id.
+  const capsule = await assertShellCapsule(record, journal);
+  return launch(capsule, ['--internal-uninstall-finalize', journal, record.request_id], environment, options);
+}
+
+// Inode numbers above 2^53 lose digits in JSON.parse, so the two fields are read as text.
+const exact = text => JSON.parse(text.replace(/"(device|inode)":\s*(\d+)/g, '"$1":"$2"'));
+
+/** Whether only a runtime of this release may continue this journal; it decides again under the lock. */
+async function needsRuntime(text, argv, platform) {
+  const record = exact(text);
+  if (record.remounted === true || record.remaining?.some(item => item?.kind === 'integration')) return true;
+  if (record.remove_data === argv.includes('--keep-data')) return true;
+  if (platform === 'win32' && record.native_capsule != null) return true;
+  const npm = [record.npm_registration, record.npm_cleanup_debt, record.npm_registration_absent].filter(Boolean);
+  const pins = [...(record.files || []), ...(record.helper_files || []), ...(record.directories || []),
+    ...(record.source_cleanup_pins || []), ...npm.flatMap(shape => [
+      { path: shape.root, identity: shape.root_identity }, { path: shape.prefix, identity: shape.prefix_identity },
+      shape.package, shape.tools?.node, shape.tools?.cli, ...(shape.recovery_files || []), ...(shape.retained_paths || [])])];
+  // On Windows Node may give only the low half of the volume number that the engine records.
+  const device = value => (platform === 'win32' ? BigInt.asUintN(32, BigInt(value)) : BigInt(value));
+  for (const pin of pins) {
+    if (!pin?.identity || typeof pin.path !== 'string') continue;
+    try { if (device((await fs.lstat(pin.path, { bigint: true })).dev) !== device(pin.identity.device)) return true; }
+    catch (error) { if (error.code !== 'ENOENT') return true; }
+  }
+  return false;
+}
+
+/** Whether a command typed in this shell certainly means `state`; the native resolver decides every other case. */
+async function certainState(state, root, environment, platform) {
+  const selected = platform === 'win32' ? variable(environment, 'STACKBITE_STATE_DIR') : environment.STACKBITE_STATE_DIR;
+  if (selected !== undefined) return selected === state;
+  const read = async name => {
+    try { return await fs.readFile(path.join(root, name), 'utf8'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; return null; }
+  };
+  try {
+    if (await read('launch-preferences.json') !== null) return false;
+    const locator = await read('default-install.json') ?? await read('install.json');
+    if (locator !== null) return JSON.parse(locator.replace(/^\uFEFF/, '')).state === state;
+  } catch { return false; }
+  const { home, data } = productData(environment, platform);
+  return state === (platform === 'win32' ? path.join(data, 'Stackbite', 'state')
+    : path.join(environment.XDG_STATE_HOME || path.join(home, '.local', 'state'), 'stackbite'));
+}
+
+async function mayStartSavedCommand(record, text, argv, environment, platform) {
+  if (await needsRuntime(text, argv, platform)) return false;
+  if (typeof record.state !== 'string') return true;
+  const root = record.install_identity.root;
+  const capsule = path.join(root, '.stackbite-uninstall.cleanup');
+  if (platform !== 'win32' && !record.helper_files?.some(item => item.path === capsule)) return false;
+  return certainState(record.state, root, environment, platform);
+}
+
+const removalFields = record => ({ request_id: record.request_id ?? null, incarnation: record.install_identity?.incarnation ?? null,
+  state: record.state ?? null, remove_data: record.remove_data ?? null });
+
+/** The removal that npm saw before it starts the native one, which compares it under its lock. */
+async function expectedRemoval(environment, platform) {
+  const root = await realRoot(path.join(productData(environment, platform).data, platform === 'win32' ? 'Stackbite' : 'stackbite'));
+  const saved = await readRemovalJournal(path.join(root, '.stackbite-uninstall.json'));
+  return saved === undefined ? { pending: false } : removalFields(saved.record);
 }
 
 async function realRoot(root) {
@@ -733,7 +798,8 @@ async function readRemovalJournal(journal) {
   try {
     const info = await fs.lstat(journal);
     if (!await soleRegularFile(journal, info, 8 * 1024 * 1024)) throw new Error('Unsafe removal journal');
-    return JSON.parse(await fs.readFile(journal, 'utf8'));
+    const text = (await fs.readFile(journal, 'utf8')).replace(/^\uFEFF/, '');
+    return { record: JSON.parse(text), text };
   } catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
 }
 
@@ -768,6 +834,7 @@ async function assertShellCapsule(record, journal) {
     throw new Error('Removal capsule changed; preserved');
   }
   if (record.source_cleanup_pins !== undefined) await assertSourceCleanupPins(record.source_cleanup_pins);
+  return capsule;
 }
 
 async function assertSourceCleanupPins(pins) {
@@ -787,4 +854,4 @@ async function assertSourceCleanupPins(pins) {
 }
 
 module.exports = { registration, npmProgram, removeRegistration, explicitApply, descriptor, optionalDescriptor, settleWithoutNpm,
-  resumeWithoutRuntime, registrationOnly, ownCommandLink, processesDone, followLayoutLink, judgeWindowsLink, readWindowsOwners, OTHER_OWNER, SHARED_HOLDER };
+  resumeWithoutRuntime, mayStartSavedCommand, certainState, removalFields, expectedRemoval, registrationOnly, ownCommandLink, processesDone, followLayoutLink, judgeWindowsLink, readWindowsOwners, OTHER_OWNER, SHARED_HOLDER };

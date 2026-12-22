@@ -10,13 +10,13 @@ const { createStage, removeStage, settleCleanup, debtReporter } = require('./sta
 const { releaseSpec } = require('./bootstrap/release-pin');
 const { payloadRoot, pinnedDocuments, validatePayload } = require('./bootstrap/payload');
 const { installationRoot, selectedDirectory } = require('./bootstrap/layout');
-const { acceptedRemovalWithoutCapsule } = require('./bootstrap/admission');
+const { acceptedRemovalWithoutCapsule, removalNotice } = require('./bootstrap/admission');
 const { pinRegistration } = require('./bootstrap/baseline');
 const { pinnedTarget, runtimeDirectory } = require('./bootstrap/runtime-select');
 const { ensureBinary, stageRelease, launchNative } = require('./bootstrap/ensure');
 
 async function continueAcceptedRemoval(spec, argv, environment, options) {
-  const pending = await acceptedRemovalWithoutCapsule(environment, spec.platform);
+  const pending = await acceptedRemovalWithoutCapsule(environment, spec.platform, argv);
   if (!pending) return null;
   const staging = await createStage();
   let retained = false;
@@ -25,15 +25,16 @@ async function continueAcceptedRemoval(spec, argv, environment, options) {
     const { payload, executable } = await stageRelease(spec, staging, {
       downloadImpl: options.downloadImpl || download, extractImpl: options.extractImpl || extractArchive,
       progress: options.progress || stageReporter(options.stderr || process.stderr) });
-    if (JSON.stringify(await acceptedRemovalWithoutCapsule(environment, spec.platform)) !== JSON.stringify(pending)) {
+    if (JSON.stringify(await acceptedRemovalWithoutCapsule(environment, spec.platform, argv)) !== JSON.stringify(pending)) {
       fail('Stackbite removal changed while staging its runtime; nothing was run');
     }
     const registrationTools = require('./uninstall-registration');
     const { npm, unavailable } = await registrationTools.optionalDescriptor(options);
     const result = await launchNative(executable, argv, { ...environment,
       ...(npm ? { STACKBITE_NPM_REGISTRATION: JSON.stringify(npm) } : {}),
+      STACKBITE_UNINSTALL_EXPECTED: JSON.stringify(pending.expected),
       STACKBITE_HOME: path.resolve(payload) }, options);
-    retained = await require('./damaged-runtime').stageNeeded(pending.journal, staging, pending.request);
+    retained = await require('./damaged-runtime').stageNeeded(pending.journal, staging, { ...pending, executable });
     return await registrationTools.settleWithoutNpm(argv, result, unavailable, options.platform || process.platform);
   } catch (error) { staged.failed = true; staged.error = error; throw error; }
   finally {
@@ -43,12 +44,14 @@ async function continueAcceptedRemoval(spec, argv, environment, options) {
     }
   }
 }
-async function coldAnswer(argv, spec, runtime, { stdout = process.stdout, stderr = process.stderr }) {
+async function coldAnswer(argv, spec, runtime, environment, { stdout = process.stdout, stderr = process.stderr }) {
   if (argv.length !== 1 || !['--version', '--help', '-h'].includes(argv[0])) return null;
   try { if (await exists(await pinnedTarget(runtime, spec))) return null; } catch { return null; }
+  const removal = await removalNotice(environment, spec.platform).catch(() => null);
+  if (removal) stderr.write(`Stackbite: ${removal}\n`);
   if (argv[0] === '--version') {
     stdout.write(`Stackbite ${spec.version} (${spec.commit})\n`);
-    stderr.write('Stackbite: this is the pinned release; its runtime is not installed yet. Run stackbite setup to install it.\n');
+    if (!removal) stderr.write('Stackbite: this is the pinned release; its runtime is not installed yet. Run stackbite setup to install it.\n');
   } else {
     stdout.write('usage: stackbite [--help | --version] | stackbite setup [--check] | stackbite [COMMAND ...]\n\n'
       + `The pinned Stackbite ${spec.version} runtime is not installed yet. Run stackbite setup to\n`
@@ -84,6 +87,7 @@ async function damagedOutcome(error, argv, spec, damaged, environment, options) 
   if (result) return result;
   throw recovery.explain(error, spec, damaged);
 }
+const READ_ONLY = ['--version', '--status', '--help', '--state-path', '-h'];
 async function main(argv = process.argv.slice(2), options = {}) {
   const setup = parseSetup(argv);
   if (setup && setup.help) { (options.stdout || process.stdout).write('Usage: stackbite setup [--check]\n'); return { code: 0, signal: null }; }
@@ -92,20 +96,22 @@ async function main(argv = process.argv.slice(2), options = {}) {
   const platform = options.platform || process.platform;
   const environment = { ...(options.environment || process.env) };
   delete environment.STACKBITE_NPM_REGISTRATION;
-  const { optionalDescriptor, settleWithoutNpm, explicitApply } = require('./uninstall-registration');
+  delete environment.STACKBITE_UNINSTALL_EXPECTED;
+  const { optionalDescriptor, settleWithoutNpm, explicitApply, expectedRemoval } = require('./uninstall-registration');
   let { npm } = !removing ? await optionalDescriptor(options) : { npm: null };
-  let unavailable = null;
+  let unavailable = null, expected = null;
   const registrationSource = await pinRegistration(npm, options);
   try {
     if (npm) environment.STACKBITE_NPM_REGISTRATION = JSON.stringify(npm);
     const spec = releaseSpec(manifest, platform, options.arch || process.arch, options);
     const runtime = options.runtime || runtimeDirectory(environment, platform);
-    const cold = await coldAnswer(argv, spec, runtime, options);
+    const cold = await coldAnswer(argv, spec, runtime, environment, options);
     if (cold) return cold;
     let installed;
     try { installed = await timing.phase(environment, 'launcher.ensure', () => ensureBinary(spec, { ...options,
       environment, registrationSource,
       cache: options.cache || cacheDirectory(environment, platform),
+      readOnly: Boolean(argv[0]?.startsWith('-')) && argv.some(word => READ_ONLY.includes(word)),
       checkOnly: removing || setup?.checkOnly || false, reportCached: Boolean(setup), reuseSelected: !removing,
       progress: options.progress || stageReporter(options.stderr || process.stderr) })); }
     catch (error) {
@@ -124,9 +130,13 @@ async function main(argv = process.argv.slice(2), options = {}) {
     }
     if (setup) return { code: 0, signal: null };
     timing.mark(environment, 'launcher.exec');
-    if (removing && explicitApply(argv)) ({ npm, unavailable } = await optionalDescriptor(options));
+    if (removing && explicitApply(argv)) {
+      ({ npm, unavailable } = await optionalDescriptor(options));
+      expected = await expectedRemoval(environment, platform);
+    }
     const result = await launchNative(installed.executable, argv, { ...environment,
       ...(npm ? { STACKBITE_NPM_REGISTRATION: JSON.stringify(npm) } : {}),
+      ...(expected ? { STACKBITE_UNINSTALL_EXPECTED: JSON.stringify(expected) } : {}),
       STACKBITE_HOME: path.resolve(installed.home) }, options);
     return settleWithoutNpm(argv, result, unavailable, platform);
   } finally { if (registrationSource) await registrationSource.close(); }

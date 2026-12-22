@@ -51,14 +51,14 @@ test('locator-selected custom home of the exact pin runs in place on cold and wa
   const locator = await writeLocator(c.root, home, path.join(c.directory, 'state'));
   const before = await fs.readFile(locator);
   for (let run = 0; run < 3; run++) {
-    assert.deepEqual(await main(['--status', 'two words'], options(c, value, counter)), { code: 0, signal: null });
+    assert.deepEqual(await main(['room', 'two words'], options(c, value, counter)), { code: 0, signal: null });
   }
   assert.equal(counter.downloads, 0);
   assert.deepEqual(counter.maintenance, []);
   assert.equal(counter.launches.length, 3);
   for (const launch of counter.launches) {
     assert.equal(launch.executable, path.join(home, executableName));
-    assert.deepEqual(launch.argv, ['--status', 'two words']);
+    assert.deepEqual(launch.argv, ['room', 'two words']);
     assert.equal(launch.config.env.STACKBITE_HOME, home);
     assert.equal(launch.config.cwd, undefined);
     assert.equal(launch.config.shell, false);
@@ -220,10 +220,10 @@ test('npm registration refresh still works through the selected image without mo
     await fs.writeFile(file, JSON.stringify({ ...established, npm_registration: registration }));
   });
   const settings = options(c, value, counter, { packageRoot, nodeExecutable, npmCli, spawnImpl: maintenance });
-  await main(['--status'], settings);
+  await main(['room', 'list'], settings);
   assert.equal(counter.maintenance.length, 1);
   const bytes = await fs.readFile(file);
-  await main(['--status'], settings);
+  await main(['room', 'list'], settings);
   assert.equal(counter.maintenance.length, 1);
   assert.deepEqual(await fs.readFile(file), bytes);
   assert.equal(counter.downloads, 0);
@@ -254,7 +254,7 @@ test('a damaged pinned document of this release refuses before download or exec'
       await damage(home);
       await writeLocator(c.root, binding === 'locator' ? home : path.join(c.directory, 'gone'), path.join(c.directory, 'state'));
       const environment = binding === 'explicit' ? { ...c.environment, STACKBITE_HOME: home } : c.environment;
-      await assert.rejects(main(['--status'], options(c, value, counter, { environment })),
+      await assert.rejects(main(['room', 'list'], options(c, value, counter, { environment })),
         /Pinned release manifest or metadata SHA-256 mismatch/, `${kind} ${binding}`);
       assert.equal(counter.downloads + counter.launches.length + counter.maintenance.length, 0);
       await assert.rejects(fs.lstat(c.app), { code: 'ENOENT' });
@@ -298,13 +298,13 @@ for (const [target, arch, runtime] of MATRIX) {
       };
       const settings = options(c, value, counter, { platform: target, arch, ...runtime, spawnImpl });
       const before = await snapshot(former);
-      await main(['--status'], settings);
+      await main(['room', 'list'], settings);
       assert.equal(counter.downloads, 0);
       assert.deepEqual(counter.maintenance.map(item => item.argv), [['--record-install', durable, '-', published ? durable : former, 'cache']]);
       assert.deepEqual(await snapshot(former), before);
-      await main(['--status'], settings);
+      await main(['room', 'list'], settings);
       await fs.rm(path.join(c.directory, 'hostA-cache'), { recursive: true });
-      await main(['--status'], settings);
+      await main(['room', 'list'], settings);
       assert.equal(counter.downloads, 0);
       assert.equal(counter.maintenance.length, 1);
       const image = path.join(durable, target === 'win32' ? 'stackbite.exe' : 'stackbite');
@@ -328,7 +328,7 @@ for (const published of [false, true]) {
     const before = await snapshot(former), locatorBytes = await fs.readFile(file);
     const overridden = options(c, value, counter, { environment: override,
       spawnImpl: engine(counter, async (_, [, target, , payload]) => publishFixture(payload, target, null, { existing: false })) });
-    for (let run = 0; run < 3; run++) await main(['--status'], overridden);
+    for (let run = 0; run < 3; run++) await main(['room', 'list'], overridden);
     assert.equal(counter.downloads, 0);
     assert.deepEqual(counter.maintenance.map(item => item.argv), published ? [] : [['--record-install', durable, '-', former, 'cache']]);
     assert.deepEqual(await fs.readFile(file), locatorBytes);
@@ -339,14 +339,14 @@ for (const published of [false, true]) {
     const normal = options(c, value, counter, { spawnImpl: engine(counter, async (_, [, target]) => {
       await fs.writeFile(file, JSON.stringify({ ...saved, home: target }));
     }) });
-    await main(['--status'], normal);
+    await main(['room', 'list'], normal);
     const maintained = counter.maintenance.length;
     assert.deepEqual(counter.maintenance.at(-1).argv, ['--record-install', durable, '-', durable, 'cache']);
     const adopted = JSON.parse(await fs.readFile(file, 'utf8'));
     assert.deepEqual(adopted, { ...saved, home: durable });
     const bytes = await fs.readFile(file);
-    await main(['--status'], normal);
-    await main(['--status'], overridden);
+    await main(['room', 'list'], normal);
+    await main(['room', 'list'], overridden);
     assert.equal(counter.downloads, 0);
     assert.equal(counter.maintenance.length, maintained);
     assert.deepEqual(await fs.readFile(file), bytes);
@@ -364,7 +364,7 @@ test('an empty canonical state moves the default selection once', async t => {
   await installImage(value, durable);
   const settings = options(c, value, counter, { environment: { ...c.environment, STACKBITE_STATE_DIR: '' },
     spawnImpl: engine(counter, async (_, [, target]) => fs.writeFile(file, JSON.stringify({ ...saved, home: target }))) });
-  for (let entry = 0; entry < 3; entry++) await main(['--status'], settings);
+  for (let entry = 0; entry < 3; entry++) await main(['room', 'list'], settings);
   assert.equal(counter.downloads, 0);
   assert.deepEqual(counter.maintenance.map(item => item.argv), [['--record-install', durable, '-', durable, 'cache']]);
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), { ...saved, home: durable });
@@ -386,11 +386,65 @@ test('a missing or mismatched former cache image never fabricates a migration', 
     const settings = options(c, value, counter, { spawnImpl: engine(counter, async (_, [, target, , payload]) => {
       await publishFixture(payload, target, null, { existing: false });
     }) });
-    await main(['--status'], settings);
-    await main(['--status'], settings);
+    await main(['room', 'list'], settings);
+    await main(['room', 'list'], settings);
     assert.equal(counter.downloads, published ? 0 : 1, kind);
     assert.equal(counter.maintenance.length, published ? 0 : 1, kind);
     assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), saved, kind);
     assert.ok(counter.launches.every(launch => launch.executable === path.join(durable, executableName)), kind);
   }
+});
+
+async function staged(t, registration = {}) {
+  const c = await area(t), value = fixture(platform), counter = counters();
+  const old = path.join(c.app, 'old'), target = path.join(c.app, targetName(value, platform));
+  await fs.mkdir(old, { recursive: true });
+  await fs.writeFile(path.join(old, 'portable.json'), JSON.stringify({ version: '0.6.0' }));
+  const locator = await writeLocator(c.root, old, path.join(c.directory, 'state'), registration), before = await fs.readFile(locator);
+  const settings = options(c, value, counter, { spawnImpl: engine(counter, async (_, [, destination, , payload, word]) => {
+    if (payload) await publishFixture(payload, destination, null, { existing: false });
+    if (word === 'cache' || word === 'select') await writeLocator(c.root, destination, path.join(c.directory, 'state'), registration);
+  }) });
+  await main(['--status'], settings);
+  assert.equal(counter.downloads, 1);
+  assert.deepEqual(counter.maintenance.map(item => [item.argv[1], item.argv[4]]), [[target, 'stage']]);
+  assert.deepEqual(await fs.readFile(locator), before);
+  assert.equal(counter.launches[0].executable, path.join(target, executableName));
+  counter.maintenance.length = 0;
+  return { c, value, counter, settings, target, locator, before };
+}
+const sent = counter => counter.maintenance.splice(0).map(item => item.argv);
+
+test('a version that --status only staged is installed by the next ordinary launch, whatever registration is recorded', async t => {
+  for (const registration of [{}, { npm_registration: { root: '/another', prefix: '/', node: '/n', cli: '/c' } }]) {
+    const { settings, counter, target } = await staged(t, registration);
+    for (let run = 0; run < 2; run++) await main(['room', 'list'], settings);
+    assert.deepEqual(sent(counter), [['--record-install', target, '-', target, 'cache']]);
+    assert.equal(counter.downloads, 1);
+  }
+  const kept = await staged(t);
+  await main(['room', 'list'], { ...kept.settings, environment: { ...kept.c.environment, STACKBITE_NPM_KEEP_LAUNCHERS: '1' } });
+  assert.deepEqual(sent(kept.counter), []);
+  assert.deepEqual(await fs.readFile(kept.locator), kept.before);
+});
+
+test('setup selects over whatever the locator names and records a first installation', async t => {
+  const { c, value, settings, counter, target, locator } = await staged(t);
+  for (let run = 0; run < 2; run++) await main(['setup'], settings);
+  assert.deepEqual(sent(counter), Array(2).fill(['--record-install', target, '-', target, 'select']));
+  await fs.unlink(locator);
+  await main(['setup'], settings);
+  assert.deepEqual(sent(counter), [['--record-install', target, '-', target, 'cache']]);
+  await fs.unlink(locator);
+  await main(['room', 'list'], settings);
+  assert.deepEqual(sent(counter), [['--record-install', target, '-', target, 'cache']]);
+  await fs.rm(target, { recursive: true });
+  await main(['setup'], settings);
+  const [[, destination, , , word]] = sent(counter);
+  assert.deepEqual([destination, word, counter.downloads], [target, 'select', 2]);
+  const custom = await installImage(value, path.join(c.directory, 'portable'));
+  await fs.rm(target, { recursive: true });
+  await writeLocator(c.root, custom, path.join(c.directory, 'state'));
+  await main(['setup'], settings);
+  assert.deepEqual(sent(counter), []);
 });
