@@ -4,23 +4,51 @@ $ErrorActionPreference = 'Stop'
 if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
     throw 'Stackbite installation requires FullLanguage; contact your administrator about the active PowerShell policy.'
 }
-$version = '0.12.2'
-$commit = '06a23a8267427372de7b4ecc577c548ad19d4cab'
+$version = '0.12.3'
+$commit = 'aa37cd91555c01d27e7979c012f5f7d5ca84c803'
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($arch -eq 'ARM64') {
-    $url = 'https://github.com/Shinick-Han/stackbite/releases/download/v0.12.2/stackbite-0.12.2-windows-arm64-06a23a826742.zip'
-    $expected = 'df59169636546c17d9ef34f7e3537e7b6504c0cd28a2dff77d0e99819a347cac'
-    $root = 'stackbite-0.12.2-windows-arm64-06a23a826742'
+    $url = 'https://github.com/Shinick-Han/stackbite/releases/download/v0.12.3/stackbite-0.12.3-windows-arm64-aa37cd91555c.zip'
+    $expected = 'da588531d5f459bb316af4e6c9c735b2049e532d7889f9af905353e24df0c8f5'
+    $root = 'stackbite-0.12.3-windows-arm64-aa37cd91555c'
 } elseif ($arch -eq 'AMD64') {
-    $url = 'https://github.com/Shinick-Han/stackbite/releases/download/v0.12.2/stackbite-0.12.2-windows-x64-06a23a826742.zip'
-    $expected = '91f032d45cac9d273defe554a87df1cd4ce064eaf29ca260d653f6a657f514f9'
-    $root = 'stackbite-0.12.2-windows-x64-06a23a826742'
+    $url = 'https://github.com/Shinick-Han/stackbite/releases/download/v0.12.3/stackbite-0.12.3-windows-x64-aa37cd91555c.zip'
+    $expected = 'ebe2d6a538984bc1c4345e2f9bc3b9fb926a06ee4147792dcfbe837965a0c04e'
+    $root = 'stackbite-0.12.3-windows-x64-aa37cd91555c'
 } else {
     throw "Stackbite supports Windows x64 and ARM64 (found $arch)."
 }
 if (-not $url) { throw 'This installer has no reviewed release pin for this architecture.' }
 if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or $commit -notmatch '^[0-9a-fA-F]{40}$' -or
     $root -notmatch '^[a-zA-Z0-9._-]+$') { throw 'Invalid bootstrap release identity' }
+
+function Write-StackbitePathWarning([string]$Bin, [string]$ProcessPath, [string]$NewTerminalPath) {
+    $launcher = Join-Path $Bin 'stackbite.cmd'
+    if (Test-Path -LiteralPath (Join-Path $Bin 'stackbite.exe')) { $launcher = Join-Path $Bin 'stackbite-portable.cmd' }
+    $shadows = [ordered]@{}
+    $saved = $env:Path
+    try {
+        foreach ($scope in @(@('this terminal', $ProcessPath), @('new terminals', $NewTerminalPath))) {
+            $env:Path = $scope[1]
+            $found = Get-Command stackbite -CommandType Application, ExternalScript -ErrorAction SilentlyContinue |
+                Select-Object -First 1 | ForEach-Object { [IO.Path]::GetFullPath($_.Path) }
+            if ($found -and $found -ne $launcher) { $shadows[$found] += @($scope[0]) }
+        }
+    } finally { $env:Path = $saved }
+    foreach ($shadow in $shadows.Keys) {
+        $text = try {
+            $item = Get-Item -LiteralPath $shadow
+            if ($item.Extension -match '^\.(cmd|ps1)$' -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                $item.Length -le 8192) { [IO.File]::ReadAllText($shadow) }
+        } catch { }
+        $advice = if ("$shadow`n$text" -match '(^|[^\w.-])node_modules[\\/]stackbite[\\/]') {
+            'That copy was installed by npm. Remove it with: npm uninstall -g stackbite'
+        } elseif ((Split-Path -Parent $shadow) -eq $Bin) {
+            "Run $([IO.Path]::GetFileNameWithoutExtension($launcher)) to use this installation."
+        } else { "Move $Bin earlier in PATH or remove $shadow." }
+        Write-Warning "'stackbite' in $($shadows[$shadow] -join ' and ') runs $shadow, not the installed launcher $launcher. $advice"
+    }
+}
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('stackbite-bootstrap-' + [Guid]::NewGuid().ToString('N'))
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -93,6 +121,8 @@ try {
     Write-Host 'Installing verified release...'
     $installBlock = [ScriptBlock]::Create($installer)
     & $installBlock -AddToPath:(-not $NoPathUpdate)
+    Write-StackbitePathWarning (Join-Path $env:USERPROFILE '.local\bin') $env:Path (
+        [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User'))
     if (-not $NoRun -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
         $exe = Join-Path (Join-Path (Join-Path $env:LOCALAPPDATA 'Stackbite\app') ($version + '-' + $commit.Substring(0, 12))) 'stackbite.exe'
         & $exe

@@ -1,5 +1,5 @@
 #!/bin/sh
-# StackBite 0.12.2, source commit 06a23a8267427372de7b4ecc577c548ad19d4cab.
+# StackBite 0.12.3, source commit aa37cd91555c01d27e7979c012f5f7d5ca84c803.
 set -eu
 run=yes
 case "${1:-}" in
@@ -10,10 +10,10 @@ esac
 [ "$#" -eq 0 ] || { echo 'Usage: sh install.sh [--no-run]' >&2; exit 2; }
 [ -n "${HOME:-}" ] || { echo 'HOME must be set to install StackBite.' >&2; exit 1; }
 case "$(uname -s):$(uname -m)" in
-    Darwin:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.12.2/stackbite-0.12.2-macos-arm64-06a23a826742.tar.gz'; expected='11cbac6be7eca54adb147f9ccb80cbb8460b6f628de10148608e50903051ace9'; root='stackbite-0.12.2-macos-arm64-06a23a826742'; os=darwin ;;
-    Darwin:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.12.2/stackbite-0.12.2-macos-x86_64-06a23a826742.tar.gz'; expected='5f7f29b16e1b97767047bf4e252ddb22700be3c3379092e62fdfde8cd28917a3'; root='stackbite-0.12.2-macos-x86_64-06a23a826742'; os=darwin ;;
-    Linux:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.12.2/stackbite-0.12.2-linux-x86_64-06a23a826742.tar.gz'; expected='45c2f3c64b64407fae9cc9aa0bf70e32056e873c8c4e0e8dc5c52659b2f8374b'; root='stackbite-0.12.2-linux-x86_64-06a23a826742'; os=linux ;;
-    Linux:aarch64|Linux:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.12.2/stackbite-0.12.2-linux-arm64-06a23a826742.tar.gz'; expected='dda708bee2e80eb35af29417e7b155489e36ef92f5003377bdbc71e6d1503901'; root='stackbite-0.12.2-linux-arm64-06a23a826742'; os=linux ;;
+    Darwin:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.12.3/stackbite-0.12.3-macos-arm64-aa37cd91555c.tar.gz'; expected='81fd188482bd2aa7660b6e0de867b0bc5ca787b22fef5e1b73851b561a695124'; root='stackbite-0.12.3-macos-arm64-aa37cd91555c'; os=darwin ;;
+    Darwin:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.12.3/stackbite-0.12.3-macos-x86_64-aa37cd91555c.tar.gz'; expected='9d8b6f5731ba8d10b73b121cdc9d3994279732c00c32c8dbed2a4cfe0e847a7f'; root='stackbite-0.12.3-macos-x86_64-aa37cd91555c'; os=darwin ;;
+    Linux:x86_64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.12.3/stackbite-0.12.3-linux-x86_64-aa37cd91555c.tar.gz'; expected='fcfee01ea89cdbfa7ef7dc4f389f35b43ef6773d1e896a0530aee8753740b626'; root='stackbite-0.12.3-linux-x86_64-aa37cd91555c'; os=linux ;;
+    Linux:aarch64|Linux:arm64) url='https://github.com/Shinick-Han/stackbite/releases/download/v0.12.3/stackbite-0.12.3-linux-arm64-aa37cd91555c.tar.gz'; expected='9d9084d8fd6f9d72155074e641aa77240641301c085e0672b8e3808d33901a40'; root='stackbite-0.12.3-linux-arm64-aa37cd91555c'; os=linux ;;
     *) echo 'StackBite supports macOS arm64/x86_64 and Linux x86_64/arm64.' >&2; exit 1 ;;
 esac
 [ -n "$url" ] || { echo 'This installer has no reviewed release pin for this architecture.' >&2; exit 1; }
@@ -21,7 +21,7 @@ stage=$(mktemp -d "${TMPDIR:-/tmp}/stackbite-install.XXXXXXXX")
 cleanup() { rm -rf "$stage"; }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-printf 'Installing StackBite 0.12.2...\n'
+printf 'Installing StackBite 0.12.3...\n'
 if command -v curl >/dev/null 2>&1; then
     curl -fsSL "$url" -o "$stage/archive.tar.gz"
 elif command -v wget >/dev/null 2>&1; then
@@ -74,6 +74,18 @@ case ":${PATH:-}:" in
         fi ;;
 esac
 printf 'Installed StackBite: %s\n' "$launcher"
+resolved=$(command -v stackbite 2>/dev/null || true)
+if [ -n "$resolved" ] && [ "$resolved" != "$launcher" ] && ! [ "$resolved" -ef "$launcher" ]; then
+    printf 'Warning: "stackbite" on PATH runs %s, not the installed launcher %s.\n' "$resolved" "$launcher" >&2
+    if { printf '%s\n' "$resolved"
+         [ ! -L "$resolved" ] || readlink "$resolved" 2>/dev/null
+         [ ! -f "$resolved" ] || head -c 4096 "$resolved" 2>/dev/null; } |
+        LC_ALL=C grep -Eq '(^|[^[:alnum:]_.-])node_modules/stackbite/'; then
+        printf 'That copy was installed by npm. Remove it with: npm uninstall -g stackbite && hash -r\n' >&2
+    else
+        printf 'Move %s earlier in PATH or remove %s.\n' "$HOME/.local/bin" "$resolved" >&2
+    fi
+fi
 cleanup
 trap - EXIT HUP INT TERM
 if [ "$run" = yes ] && [ -t 1 ]; then

@@ -1,6 +1,6 @@
 # StackBite through npm and npx
 
-StackBite 0.12.2 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
+StackBite 0.12.3 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
 with glibc 2.28 or newer, and macOS Apple Silicon and Intel (macOS 13+).
 Node.js 22 or newer is required.
 The current [Node.js LTS](https://nodejs.org/en/download) is recommended.
