@@ -727,6 +727,10 @@ function linkRefused(link, target, owner, reason) {
 
 const pathParts = text => text.split(path.sep).filter(part => part && part !== '.');
 
+// Group write keeps a directory private only for the user's own group (gid == uid).
+const privateMode = (info, uid, gid) => (info.mode & 0o002) === 0
+  && ((info.mode & 0o020) === 0 || (info.gid === gid && gid === uid));
+
 async function followLayoutLink(given) {
   given = path.resolve(given);
   const uid = typeof process.geteuid === 'function' ? process.geteuid() : null;
@@ -754,7 +758,7 @@ async function followLayoutLink(given) {
     } else {
       if (!trusted(owner)) throw linkRefused(candidate, target, owner, OTHER_OWNER);
       const holder = await fs.stat(current);
-      if (!trusted(holder.uid) || ((holder.mode & 0o022) !== 0 && (holder.mode & 0o1000) === 0)) {
+      if (!trusted(holder.uid) || (!privateMode(holder, uid, process.getegid()) && (holder.mode & 0o1000) === 0)) {
         throw linkRefused(candidate, target, owner, SHARED_HOLDER);
       }
     }
@@ -854,4 +858,4 @@ async function assertSourceCleanupPins(pins) {
 }
 
 module.exports = { registration, npmProgram, removeRegistration, explicitApply, descriptor, optionalDescriptor, settleWithoutNpm,
-  resumeWithoutRuntime, mayStartSavedCommand, certainState, removalFields, expectedRemoval, registrationOnly, ownCommandLink, processesDone, followLayoutLink, judgeWindowsLink, readWindowsOwners, OTHER_OWNER, SHARED_HOLDER };
+  resumeWithoutRuntime, mayStartSavedCommand, certainState, removalFields, expectedRemoval, registrationOnly, ownCommandLink, processesDone, followLayoutLink, privateMode, judgeWindowsLink, readWindowsOwners, OTHER_OWNER, SHARED_HOLDER };

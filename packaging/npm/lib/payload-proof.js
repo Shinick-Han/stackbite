@@ -8,9 +8,12 @@ const SCHEMA = 'stackbite-npm-payload-proof-v1';
 const DIRECTORY = ['.stackbite-update', 'package-proof'];
 const MAX_RECORD = 4096;
 
+// Group write keeps a path private only for the user's own group (gid == uid).
+const privateMode = (info, uid, gid) => (info.mode & 0o002) === 0
+  && ((info.mode & 0o020) === 0 || (info.gid === gid && gid === uid));
 function owned(info) {
   if (process.platform === 'win32' || typeof process.getuid !== 'function') return true;
-  return info.uid === process.getuid() && (info.mode & 0o022) === 0;
+  return info.uid === process.getuid() && privateMode(info, process.geteuid(), process.getegid());
 }
 function store(root) {
   try {
@@ -63,4 +66,4 @@ function keep(proof, root, value) {
   }
 }
 
-module.exports = { ENVIRONMENT, SCHEMA, select, stamp, claim, holds, keep };
+module.exports = { ENVIRONMENT, SCHEMA, select, stamp, claim, holds, keep, privateMode };
