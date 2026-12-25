@@ -5,6 +5,8 @@ StackBite는 Windows·Linux·macOS용 독립 Rust 애플리케이션이며 실�
 
 [설치](#설치) · [원격 실행 host](#원격-실행-host) · [English](https://github.com/Shinick-Han/stackbite/blob/main/README.md) · [Releases](https://github.com/Shinick-Han/stackbite/releases/latest) · [License](https://github.com/Shinick-Han/stackbite/blob/main/LICENSE)
 
+![StackBite 작업 공간 데모](assets/demo.gif)
+
 ## 설치
 
 현재 [Node.js LTS](https://nodejs.org/en/download)(Node.js 22 이상 필요)를 설치한 뒤
@@ -60,9 +62,10 @@ Alpine/musl 배포본은 제공하지 않습니다. 배포 파일, 실제 검사
 Forget) **Run on**으로 실행 host를 고릅니다. provider 설치·로그인·작업 폴더는 그
 host에 속합니다.
 
-- **Add**는 host 이름과 SSH 대상을 저장하고, **Connect**는 로그인한 뒤 Linux
-  x86_64 또는 ARM64 host에 작은 정적 relay를 올립니다. relay는 이 앱의 패키지에
-  들어 있으며, host에는 StackBite를 설치하지 않습니다.
+- **Add**는 host 이름과 SSH 대상을 저장하고, **Connect**는 로그인한 뒤 원격
+  host(Linux x86_64·ARM64, macOS Apple Silicon·Intel, Windows x64·ARM64)에 작은
+  정적 relay를 올립니다. relay는 이 앱의 패키지에 들어 있으며, host에는 StackBite를
+  설치하지 않습니다.
 - 한 host의 Seat는 SSH 세션 하나를 함께 씁니다. 연결이 끊겨도 Seat는 host에서
   계속 실행되며, 끊긴 Seat에는 **Enter: Connect**가 표시됩니다.
 - **Forget**은 그 host의 Seat를 끝내고 host에서 relay를 지웁니다. 연결할 수 없는
@@ -70,8 +73,8 @@ host에 속합니다.
 - 인증은 기존 native OpenSSH(SSH config, agent, key, known_hosts)를 그대로 씁니다.
   프롬프트와 로그인 안내(브라우저 URL 등)는 Connect 화면에 나타납니다. 비밀번호
   저장이나 새 비밀번호 기능은 추가하지 않습니다.
-- relay는 Linux에서만 실행되며, macOS·Windows 실행 host는 지원하지 않습니다.
-  Windows를 포함한 지원 플랫폼은 모두 controller로 쓸 수 있습니다.
+- 지원하는 6개 플랫폼(Windows x64·ARM64, Linux x86_64·ARM64, macOS Apple
+  Silicon·Intel) 모두 controller와 원격 실행 host로 사용할 수 있습니다.
 
 공유 저장소만으로는 컴퓨터가 연결되지 않습니다. SSH 연결은
 **Menu → Connections**에서 관리합니다.

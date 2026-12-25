@@ -90,12 +90,12 @@ which is not native Intel qualification. Developer ID signing and notarization a
 
 ## Remote execution hosts
 
-The installed app can connect to a Linux x86_64 or ARM64 SSH host from
-**Menu → Connections** (Add → Connect) using a small static relay shipped in
-this package, so that host runs Seats over one SSH session without a full
-StackBite installation. Authentication stays native OpenSSH; no passwords are
-stored. The relay runs on Linux only; macOS and Windows execution hosts are not
-supported.
+The installed app can connect to Linux (x86_64/ARM64), macOS (Apple
+Silicon/Intel), or Windows (x64/ARM64) SSH hosts from **Menu → Connections**
+(Add → Connect) using a small static relay shipped in this package, so that host
+runs Seats over one SSH session without a full StackBite installation.
+Authentication stays native OpenSSH; no passwords are stored. All six supported
+platforms work as both controller and remote execution host.
 
 ## Update and remove
 
@@ -115,12 +115,13 @@ removes the verified global StackBite npm registration,
 command shims and any connected host relays. npm itself, unrelated packages,
 shared prefix directories and npx caches remain.
 
-## Direct GitHub package
+## Explicit versions and GitHub releases
 
-Open the [latest release](https://github.com/Shinick-Han/stackbite/releases/latest)
-and copy its attached `stackbite-<version>.tgz` URL when an explicit version is
-needed. Pass that URL to `npx --yes` for one run, or to `npm install --global` for
-a persistent command; arguments such as `--version` go after the URL.
+Install or run an explicit version from npm with `npm install --global
+stackbite@<version>` or `npx --yes stackbite@<version>`. For offline or
+Node-free installation, download the signed platform bundle (`.zip` or
+`.tar.gz` and its matching `.signature.json`) from the
+[latest release](https://github.com/Shinick-Han/stackbite/releases/latest).
 
 The public [Shinick-Han/stackbite](https://github.com/Shinick-Han/stackbite)
 repository distributes this thin launcher and verified compiled runtime releases;
@@ -148,8 +149,8 @@ capabilities before using newly added runtime features.
 
 For app commands, the launcher inherits terminal input/output and passes CLI
 arguments directly to the native app. It adds no screen renderer, agent provider
-or `STACKBITE_FRONTEND` value. Global npm installation creates only the
-`stackbite` command.
+or `STACKBITE_FRONTEND` value. Global npm installation creates the `stackbite`
+and `stackbite-room` commands.
 
 Installing a package, activating management and moving an existing Seat to a new
 owner are separate operations. Room/Seat definitions and saved history persist,

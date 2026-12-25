@@ -8,6 +8,8 @@ Linux and macOS. No Python installation is needed to run it.
 
 [Install](#install) · [Remote hosts](#remote-execution-hosts) · [한국어](https://github.com/Shinick-Han/stackbite/blob/main/README.ko.md) · [Releases](https://github.com/Shinick-Han/stackbite/releases/latest) · [License](https://github.com/Shinick-Han/stackbite/blob/main/LICENSE)
 
+![StackBite workspace demo](assets/demo.gif)
+
 ## Install
 
 Install the current [Node.js LTS](https://nodejs.org/en/download) (Node.js 22 or
@@ -66,8 +68,9 @@ Edit, Forget) and choose an execution host with **Run on**. Provider
 installation, login and working directories belong to that host.
 
 - **Add** saves the host's name and SSH destination; **Connect** signs in and
-  places a small static relay on a Linux x86_64 or ARM64 host. The relay ships in
-  this app's package and the host needs no StackBite installation.
+  places a small static relay on the target host (Linux x86_64/ARM64, macOS
+  Apple Silicon/Intel, or Windows x64/ARM64). The relay ships in this app's
+  package and the host needs no StackBite installation.
 - All Seats on a host share one SSH session. Seats keep running on the host while
   the link is down; a disconnected Seat shows **Enter: Connect**.
 - **Forget** ends the host's Seats and removes the relay from the host. For an
@@ -76,8 +79,8 @@ installation, login and working directories belong to that host.
 - Authentication stays native OpenSSH: your SSH config, agent, keys and
   known_hosts. Prompts and sign-in messages, such as a browser URL, appear in the
   Connect view. StackBite adds no password storage and no new password feature.
-- The relay runs only on Linux; macOS and Windows execution hosts are not
-  supported. Every supported platform, including Windows, can be the controller.
+- All six supported platforms (Windows x64/ARM64, Linux x86_64/ARM64, and macOS
+  Apple Silicon/Intel) work as both controller and remote execution host.
 
 Shared storage alone does not connect machines. Manage SSH connections in
 **Menu → Connections**.
