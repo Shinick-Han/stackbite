@@ -4,17 +4,17 @@ $ErrorActionPreference = 'Stop'
 if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
     throw 'Stackbite installation requires FullLanguage; contact your administrator about the active PowerShell policy.'
 }
-$version = '0.12.3'
-$commit = 'aa37cd91555c01d27e7979c012f5f7d5ca84c803'
+$version = '0.12.4'
+$commit = 'acce1b6d3e81abc54b8375a396ff0b8a990c21fd'
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($arch -eq 'ARM64') {
-    $url = 'https://github.com/Shinick-Han/stackbite/releases/download/v0.12.3/stackbite-0.12.3-windows-arm64-aa37cd91555c.zip'
-    $expected = 'da588531d5f459bb316af4e6c9c735b2049e532d7889f9af905353e24df0c8f5'
-    $root = 'stackbite-0.12.3-windows-arm64-aa37cd91555c'
+    $url = 'https://github.com/Shinick-Han/stackbite/releases/download/v0.12.4/stackbite-0.12.4-windows-arm64-acce1b6d3e81.zip'
+    $expected = '8e06329eae4c9ef9d2c5c807515b79473a9ce2d084c27c54da2136177661df9f'
+    $root = 'stackbite-0.12.4-windows-arm64-acce1b6d3e81'
 } elseif ($arch -eq 'AMD64') {
-    $url = 'https://github.com/Shinick-Han/stackbite/releases/download/v0.12.3/stackbite-0.12.3-windows-x64-aa37cd91555c.zip'
-    $expected = 'ebe2d6a538984bc1c4345e2f9bc3b9fb926a06ee4147792dcfbe837965a0c04e'
-    $root = 'stackbite-0.12.3-windows-x64-aa37cd91555c'
+    $url = 'https://github.com/Shinick-Han/stackbite/releases/download/v0.12.4/stackbite-0.12.4-windows-x64-acce1b6d3e81.zip'
+    $expected = '9e5619757f16b9cad4c73bb5ecfca1cd1950e02f2b6e1ba602f19dede40e55f2'
+    $root = 'stackbite-0.12.4-windows-x64-acce1b6d3e81'
 } else {
     throw "Stackbite supports Windows x64 and ARM64 (found $arch)."
 }
