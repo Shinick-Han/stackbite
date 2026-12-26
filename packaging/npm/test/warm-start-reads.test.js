@@ -47,7 +47,7 @@ test('a warm app/ runtime start shares one locator read per decision and still h
   const real = await fs.realpath(target);
   for (let run = 0; run < 2; run++) {
     const observed = await warmRun(c, value, counter);
-    assert.equal(observed.reads.filter(file => file === locator).length, 3);
+    assert.equal(observed.reads.filter(file => file === locator).length, 1);
     assert.deepEqual(observed.hashed.map(file => path.relative(real, file).split(path.sep).join('/')).sort(),
       pinned(value).sort());
   }
@@ -110,7 +110,7 @@ test('a warm locator-selected home reads its selection once and still refuses da
   const locator = await writeLocator(c.root, home, path.join(c.directory, 'state'));
   const real = await fs.realpath(home);
   const observed = await warmRun(c, value, counter);
-  assert.equal(observed.reads.filter(file => file === locator).length, 4);
+  assert.equal(observed.reads.filter(file => file === locator).length, 2);
   assert.deepEqual(observed.hashed.map(file => path.relative(real, file).split(path.sep).join('/')).sort(),
     pinned(value).sort());
   assert.deepEqual(counter.launches.map(launch => launch.executable),
@@ -130,7 +130,6 @@ test('read-only commands publish nothing over a warm runtime and leave no prepar
   await fs.mkdir(old);
   await fs.writeFile(path.join(old, 'portable.json'), JSON.stringify({ version: '0.6.0' }));
   const locator = await writeLocator(c.root, old, path.join(c.directory, 'state')), before = await fs.readFile(locator);
-  await fs.rm(path.join(c.root, '.stackbite-update'), { recursive: true });
   const readOnly = [['--version'], ['--status'], ['--help'], ['-h'], ['--state-path'], ['--json', '--status']];
   for (const argv of readOnly) await main(argv, options(c, value, counter));
   assert.deepEqual(counter.launches.slice(1).map(launch => launch.argv), readOnly);

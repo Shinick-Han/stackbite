@@ -5,7 +5,6 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
-const { createHash } = require('node:crypto');
 const { main, releaseSpec } = require('./fixtures').bootstrap;
 const { fixture, publishFixture, owned: makeOwned } = require('./fixtures');
 
@@ -87,31 +86,6 @@ test('a failed publication retries; the durable runtime survives clearing the di
   assert.equal(options.counter.downloads, 2);
   assert.equal(await selectedHome(c), home);
   assert.deepEqual(await fs.readFile(image), bytes);
-});
-
-test('a selection in the previous cache layout is copied to the durable root with its state and identity', async t => {
-  const c = await owned(t), options = launcher(c);
-  assert.deepEqual(await main(['setup'], options), { code: 0, signal: null });
-  const image = await selectedHome(c);
-  const locator = path.join(c.root, 'default-install.json');
-  const before = { home: image, state: c.environment.STACKBITE_STATE_DIR, installation_id: 'c'.repeat(32) };
-  const spec = releaseSpec(c.value.manifest, process.platform, process.arch);
-  const legacy = path.join(c.cache, 'v1-' + createHash('sha256').update(JSON.stringify([spec.version, spec.commit, spec.key, spec.sha256])).digest('hex'));
-  await fs.mkdir(c.cache, { recursive: true });
-  await fs.cp(image, legacy, { recursive: true });
-  await fs.writeFile(locator, JSON.stringify({ ...before, home: legacy }));
-  await fs.rm(image, { recursive: true });
-  options.downloadImpl = () => assert.fail('a verified previous-layout image must not download');
-  const calls = [];
-  options.publishImpl = async (source, target, pin, context) => {
-    calls.push({ source, target, existing: context.existing });
-    await publishFixture(source, target, pin, context);
-  };
-  assert.deepEqual(await main(['setup'], options), { code: 0, signal: null });
-  assert.deepEqual(calls, [{ source: legacy, target: image, existing: false }]);
-  assert.deepEqual(await fs.readFile(path.join(image, c.value.image)), await fs.readFile(path.join(legacy, c.value.image)));
-  assert.deepEqual(await main(['setup'], options), { code: 0, signal: null });
-  assert.deepEqual(calls.at(-1), { source: image, target: image, existing: true });
 });
 
 test('a different archive of the same release publishes a pin-qualified sibling and leaves the image intact', async t => {

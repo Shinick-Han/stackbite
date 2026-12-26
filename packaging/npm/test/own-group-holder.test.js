@@ -5,8 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 
-const registration = require('../lib/uninstall-registration');
-const proof = require('../lib/payload-proof');
+const registration = require('../lib/bootstrap/layout-link');
 const { followLayoutLink, SHARED_HOLDER } = registration;
 
 const posix = { skip: process.platform === 'win32' };
@@ -19,7 +18,7 @@ async function area(t) {
   return directory;
 }
 
-for (const [name, privateMode] of [['uninstall-registration', registration.privateMode], ['payload-proof', proof.privateMode]]) {
+for (const [name, privateMode] of [['layout-link', registration.privateMode]]) {
   test(`${name}: group write is private only for the user's own group and never with other write`, () => {
     const info = (mode, gid) => ({ mode: 0o40000 | mode, uid: 1000, gid });
     assert.equal(privateMode(info(0o755, 1000), 1000, 1000), true);
@@ -50,20 +49,4 @@ test('a link in a 0775 directory is followed only when its group is the user\'s 
   await assert.rejects(followLayoutLink(path.join(alias, 'leaf')), refused);
   await fs.chmod(holder, 0o1777);
   assert.deepEqual(await followLayoutLink(path.join(alias, 'leaf')), followed);
-});
-
-test('a 0775 proof store is used only when its group is the user\'s own', posix, async t => {
-  const root = await area(t), update = path.join(root, '.stackbite-update'), store = path.join(update, 'package-proof');
-  await fs.mkdir(store, { recursive: true });
-  for (const directory of [root, update, store]) await fs.chmod(directory, 0o775);
-  assert.equal(proof.select({}, root)?.store ?? null, ownGroup() ? store : null);
-  for (const mode of [0o777, 0o1777]) {
-    await fs.chmod(store, mode);
-    assert.equal(proof.select({}, root), null, mode.toString(8));
-  }
-  await fs.chmod(store, 0o755);
-  for (const mode of [0o777, 0o1777]) {
-    await fs.chmod(update, mode);
-    assert.equal(proof.select({}, root), null, mode.toString(8));
-  }
 });

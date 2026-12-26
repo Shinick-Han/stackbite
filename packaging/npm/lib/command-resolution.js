@@ -134,7 +134,7 @@ async function describeCommand(command, platform) {
 }
 
 async function ownCommand(packageRoot, platform) {
-  const prefix = await require('./uninstall-registration').registration(packageRoot, platform);
+  const prefix = await require('./bootstrap/layout-link').registration(packageRoot, platform);
   if (prefix === null) return null;
   return { root: path.resolve(packageRoot), directory: platform === 'win32' ? prefix : path.join(prefix, 'bin') };
 }

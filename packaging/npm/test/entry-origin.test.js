@@ -9,7 +9,7 @@ const { fixture, digest } = require('./fixtures');
 const { validatePayload, releaseSpec, main } = require('./fixtures').bootstrap;
 
 async function payload(t, platform, mode, arch = platform === 'darwin' ? 'arm64' : 'x64') {
-  const entry = 'stackbite-launcher' + (platform === 'win32' ? '.exe' : '');
+  const entry = 'stackbite' + (platform === 'win32' ? '.exe' : '');
   const image = platform === 'win32' ? Buffer.from('MZ inert entry') : platform === 'darwin'
     ? Buffer.from(arch === 'x64' ? 'cffaedfe070000010000000002000000' : 'cffaedfe0c0000010000000002000000', 'hex') : Buffer.from('\x7fELFinert entry');
   const base = fixture(platform, {}, {}, arch);
@@ -32,9 +32,7 @@ async function payload(t, platform, mode, arch = platform === 'darwin' ? 'arm64'
 for (const platform of ['win32','linux','darwin']) {
   test(`public ${platform} entry selects its platform target and verifies the bundled launcher`,async t=>{
     const p=await payload(t,platform,'native');
-    const selected = platform === 'win32' ? 'stackbite.exe' : p.entry;
-    assert.equal(await validatePayload(p.root,p.spec),path.join(p.root,selected));
-    assert.ok((await fs.stat(path.join(p.root,platform==='win32'?'stackbite.exe':'stackbite'))).isFile());
+    assert.equal(await validatePayload(p.root,p.spec),path.join(p.root,p.entry));
     await fs.appendFile(path.join(p.root,p.entry),'tamper');
     await assert.rejects(validatePayload(p.root,p.spec),/SHA-256 mismatch/);
   });
@@ -87,8 +85,7 @@ test('Intel Mac bundled public entry requires x86_64 build identity and Mach-O',
 for (const platform of ['win32', 'linux']) {
   test(`ARM64 ${platform} bundled public entry requires aarch64 build identity`, async t => {
     const p = await payload(t, platform, 'native', 'arm64');
-    const selected = platform === 'win32' ? 'stackbite.exe' : p.entry;
-    assert.equal(await validatePayload(p.root, p.spec), path.join(p.root, selected));
+    assert.equal(await validatePayload(p.root, p.spec), path.join(p.root, p.entry));
     const bad = await payload(t, platform, 'identity', 'arm64');
     await assert.rejects(validatePayload(bad.root, bad.spec), /Native entry/);
   });

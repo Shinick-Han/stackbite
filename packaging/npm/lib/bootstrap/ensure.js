@@ -2,25 +2,34 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { createHash } = require('node:crypto');
 const { LIMITS, fail, hashFile, exists } = require('../common');
 const { download } = require('../download');
 const { extractArchive } = require('../archive');
 const { cacheDirectory, existingCacheDirectory, resolveCacheDirectory } = require('../cache');
-const timing = require('../startup-timing');
-const payloadProof = require('../payload-proof');
 const { createStage, removeStage, settleCleanup, debtReporter } = require('../stage-cleanup');
 const { olderManagedImage, profileNeedsRepair, reportCommandResolution } = require('../command-resolution');
 const { validatePayload } = require('./payload');
-const { installationRoot, selectedDirectory, reachedRoot } = require('./layout');
-const { admitPublication } = require('./admission');
-const { assertBaseline, onceLocator, settlePreparation, reservePreparation } = require('./baseline');
-const { runtimeName, pinnedTarget, previousCacheHome, formerCache, formerSelection, runtimeDirectory, installationLocator, selectedImage, verifiedImage, previousImage } = require('./runtime-select');
+const { installationRoot, reachedDirectory, selectedDirectory } = require('./layout');
+const { runtimeName, pinnedTarget, runtimeDirectory, installationLocator, firstLocator, onceLocator, selectedImage } = require('./runtime-select');
+
+// Where a staged runtime would be published and which installation lives there. Staging takes
+// as long as the download: a root link retargeted, or an installation removed or replaced,
+// meanwhile is not this run's to publish onto. One that only appeared is published into.
+async function publicationTarget(environment, platform) {
+  const root = installationRoot(environment, platform), saved = await firstLocator(root);
+  return [await reachedDirectory(root, environment, platform), saved ? saved.installation_id ?? '' : null];
+}
+
+function sameRegistration(saved, expected) {
+  if (!saved || !expected || typeof saved !== 'object' || typeof expected !== 'object'
+      || Array.isArray(saved) || Array.isArray(expected)) return false;
+  const keys = Object.keys(expected);
+  return Object.keys(saved).length === keys.length && keys.every(key => saved[key] === expected[key]);
+}
 
 async function publishCache(payload, target, spec, options) {
   const root = installationRoot(options.environment, spec.platform);
   const locator = onceLocator(root);
-  await assertBaseline(options.environment, spec.platform, locator);
   let word = options.readOnly ? 'stage' : 'cache', migrate = false;
   const saved = options.existing || options.setup ? await locator() : undefined;
   // An image of this release outside `app` runs in place; selecting would only copy it.
@@ -28,12 +37,10 @@ async function publishCache(payload, target, spec, options) {
   else if (options.existing && saved === undefined) migrate = true;
   else if (options.existing) {
     const descriptor = options.environment.STACKBITE_NPM_REGISTRATION;
-    migrate = previousCacheHome(saved.home, options.cache, spec.platform)
-      || !!await formerSelection(saved, options.environment, spec)
-      || await olderManagedImage(saved, payload, spec, options.environment, root);
+    migrate = await olderManagedImage(saved, payload, spec, options.environment, root);
     if (!migrate && typeof saved.home === 'string' && path.isAbsolute(saved.home)
         && typeof saved.state === 'string' && path.isAbsolute(saved.state) && /^[a-f0-9]{32}$/.test(saved.installation_id)
-        && (!descriptor || JSON.stringify(saved.npm_registration) === JSON.stringify(JSON.parse(descriptor)))) {
+        && (!descriptor || sameRegistration(saved.npm_registration, JSON.parse(descriptor)))) {
       if (await profileNeedsRepair(saved, spec, options.environment, root)) {
         await repairLaunchers(payload, spec, options);
       }
@@ -62,82 +69,43 @@ async function ensureBinary(spec, { cache = cacheDirectory(), runtime = null, do
   cache = await resolveCacheDirectory(cache);
   environment = { ...environment };
   runtime = path.resolve(runtime || runtimeDirectory(environment, spec.platform));
-  if (!checkOnly) {
-    await admitPublication(environment, spec.platform);
-    await existingCacheDirectory(cache);
-  }
-  const cacheKey = createHash('sha256').update(JSON.stringify([spec.version, spec.commit, spec.key, spec.sha256])).digest('hex');
-  const legacy = path.join(cache, `v1-${cacheKey}`);
+  if (!checkOnly) await existingCacheDirectory(cache);
   const runtimeSelected = await selectedDirectory(runtime, environment, spec.platform);
   const target = runtimeSelected ? await pinnedTarget(runtime, spec) : path.join(runtime, runtimeName(spec));
-  let preparation = null;
-  const prepare = async () => { preparation = await reservePreparation(environment, spec.platform, target, registrationSource); };
-  if (!checkOnly && !readOnly) await prepare();
   const publication = { ...options, environment, cache, setup: reportCached, readOnly };
-  const primary = { failed: false, error: undefined };
   const reportDebt = options.cleanupReport || debtReporter(options.stderr || process.stderr);
   const settled = (installed, repair = false) => commandResolution(installed, spec, environment, {
     ...options, showExecutable: !checkOnly,
     repair: repair ? () => repairLaunchers(installed.home, spec, { ...options, environment }) : undefined,
   });
-  try {
-    if (registrationSource) await registrationSource.validate();
-    if (!checkOnly) await assertBaseline(environment, spec.platform);
-    const published = (runtimeSelected || await selectedDirectory(runtime, environment, spec.platform)) && await exists(target);
-    const saved = !published && reuseSelected ? await installationLocator(environment, spec.platform) : null;
-    const former = !published && reuseSelected ? await formerCache(saved?.home, spec) : null;
-    const home = published ? target
-      : reuseSelected && await selectedImage(environment, spec, cache, saved, former)
-        || (checkOnly ? (await existingCacheDirectory(cache) && await exists(legacy) ? legacy : former) : null);
-    if (home) {
-      if (checkOnly || reportCached) progress('validate');
-      const proof = checkOnly || reportCached ? null
-        : payloadProof.select(environment, await reachedRoot(environment, spec.platform));
-      const installed = { home, executable: await validatePayload(home, spec, { proof }) };
-      if (proof?.taken) timing.mark(environment, 'launcher.payload_proof');
-      if (!checkOnly && !readOnly) await publishImpl(home, target, spec, { ...publication, existing: true });
-      if (checkOnly || reportCached) progress('ready');
-      return reportCached ? settled(installed, !checkOnly) : installed;
-    }
-    if (checkOnly) throw notCached();
-    if (readOnly) await prepare();
-    const previous = await previousImage(legacy, cache, spec) || await verifiedImage(former, spec);
-    if (previous) {
-      progress('publish');
-      await admitPublication(environment, spec.platform);
-      await assertBaseline(environment, spec.platform);
-      if (registrationSource) await registrationSource.validate();
-      await publishImpl(previous, target, spec, { ...publication, existing: false });
-      progress('validate-published');
-      const installed = { home: target, executable: await validatePayload(target, spec) };
-      progress('ready');
-      return settled(installed);
-    }
-    await admitPublication(environment, spec.platform);
-    await assertBaseline(environment, spec.platform);
-    if (registrationSource) await registrationSource.validate();
-    const staging = await createStage();
-    const staged = { failed: false, error: undefined };
-    try {
-      const { payload } = await stageRelease(spec, staging, { downloadImpl, extractImpl, progress });
-      progress('publish');
-      await admitPublication(environment, spec.platform);
-      await assertBaseline(environment, spec.platform);
-      if (registrationSource) await registrationSource.validate();
-      await publishImpl(payload, target, spec, { ...publication, existing: false });
-      progress('validate-published');
-      const installed = { home: target, executable: await validatePayload(target, spec) };
-      progress('ready');
-      return settled(installed);
-    } catch (error) { staged.failed = true; staged.error = error; throw error; }
-    finally { await settleCleanup(staged, () => removeStage(staging), { kind: 'staging', path: staging }, reportDebt); }
-  } catch (error) { primary.failed = true; primary.error = error; throw error; }
-  finally {
-    if (preparation) {
-      await settleCleanup(primary, () => settlePreparation(preparation, environment, spec.platform, registrationSource),
-        { kind: 'installation preparation', path: preparation.file, required: true }, reportDebt);
-    }
+  if (registrationSource) await registrationSource.validate();
+  const published = (runtimeSelected || await selectedDirectory(runtime, environment, spec.platform)) && await exists(target);
+  const saved = !published && reuseSelected ? await installationLocator(environment, spec.platform) : null;
+  const home = published ? target : reuseSelected && await selectedImage(environment, spec, saved) || null;
+  if (home) {
+    if (checkOnly || reportCached) progress('validate');
+    const installed = { home, executable: await validatePayload(home, spec) };
+    if (!checkOnly && !readOnly) await publishImpl(home, target, spec, { ...publication, existing: true });
+    if (checkOnly || reportCached) progress('ready');
+    return reportCached ? settled(installed, !checkOnly) : installed;
   }
+  if (checkOnly) throw notCached();
+  const stagedFor = await publicationTarget(environment, spec.platform);
+  const staging = await createStage();
+  const staged = { failed: false, error: undefined };
+  try {
+    const { payload } = await stageRelease(spec, staging, { downloadImpl, extractImpl, progress });
+    progress('publish');
+    if (registrationSource) await registrationSource.validate();
+    const [reached, installation] = await publicationTarget(environment, spec.platform);
+    if (reached !== stagedFor[0] || stagedFor[1] !== null && installation !== stagedFor[1]) fail('Installation changed while staging');
+    await publishImpl(payload, target, spec, { ...publication, existing: false });
+    progress('validate-published');
+    const installed = { home: target, executable: await validatePayload(target, spec) };
+    progress('ready');
+    return settled(installed);
+  } catch (error) { staged.failed = true; staged.error = error; throw error; }
+  finally { await settleCleanup(staged, () => removeStage(staging), { kind: 'staging', path: staging }, reportDebt); }
 }
 async function commandResolution(installed, spec, environment, options) {
   await (options.commandCheck || reportCommandResolution)({ spec, installed, environment,

@@ -6,8 +6,8 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { area } = require('./fixtures');
-const { registration, explicitApply, judgeWindowsLink, OTHER_OWNER, followLayoutLink, processesDone } =
-  require('../lib/uninstall-registration');
+const { registration, explicitApply } = require('../lib/uninstall-registration');
+const { judgeWindowsLink, OTHER_OWNER, followLayoutLink } = require('../lib/bootstrap/layout-link');
 
 test('registration excludes nested npx caches, sibling packages and local lib prefixes', async t => {
   const root = await fs.realpath((await area(t, 'stackbite-prefix-')).directory);
@@ -75,24 +75,5 @@ test('followLayoutLink keeps a missing tail at 40 links and refuses a 41st link 
     await assert.rejects(followLayoutLink(given), {
       code: 'STACKBITE_LINK_REFUSED', link, reason: 'more than 40 links on the path'
     });
-  }
-});
-
-test('processesDone checks every member and every field of a released waiver', () => {
-  const entry = { bytes: 'x', sha256: 'b'.repeat(64), waived: ['unreadable'], report: {}, signalled: false };
-  const released = members => processesDone({ processes_released: true, waived_recovery_members: members });
-  assert.equal(released({ empty: [], first: [entry], second: [entry, entry] }), true);
-  assert.equal(processesDone({ processes_settled: true, waived_recovery_members: null }), true);
-  for (const members of [null, {}, 'invalid', { first: [], second: [] }, { first: [entry], second: null }]) {
-    assert.equal(released(members), false);
-  }
-  for (const field of Object.keys(entry)) {
-    const partial = { ...entry };
-    delete partial[field];
-    assert.equal(released({ first: [entry], second: [partial] }), false, field);
-  }
-  for (const invalid of [null, [], { ...entry, waived: ['reason', 0] }, { ...entry, waived: 'reason' },
-    { ...entry, report: [] }, { ...entry, signalled: 0 }, { ...entry, sha256: 'z'.repeat(64) }]) {
-    assert.equal(released({ first: [entry, invalid] }), false, JSON.stringify(invalid));
   }
 });

@@ -230,29 +230,6 @@ test('setup through selected home and cache aliases preserves managed guards', a
   const installed = await ensureBinary(releaseSpec(value.manifest, 'linux', 'x64'), config);
   await fs.writeFile(path.join(installed.home, 'runtime', 'owned.txt'), 'tampered');
   await assert.rejects(main(['setup', '--check'], config), /file SHA-256 mismatch/);
-  const managed = path.join(real, 'data', 'stackbite', '.stackbite-update');
-  await fs.rm(path.dirname(managed), { recursive: true, force: true });
-  await fs.rm(config.runtime, { recursive: true, force: true });
-  await fs.mkdir(path.dirname(managed), { recursive: true });
-  await fs.symlink(real, managed, process.platform === 'win32' ? 'junction' : 'dir');
-  await assert.rejects(main(['setup'], config), /link or non-directory/);
-});
-
-test('aliased home still rejects a replaced installation preparation lock', async t => {
-  const area = await owned(t), real = path.join(area, 'real home'), alias = path.join(area, 'home alias with spaces');
-  await fs.mkdir(real);
-  await fs.symlink(real, alias, process.platform === 'win32' ? 'junction' : 'dir');
-  const value = fixture(), config = options(area, value);
-  config.environment = { HOME: alias, USERPROFILE: alias, XDG_DATA_HOME: path.join(alias, 'data') };
-  config.cache = path.join(alias, 'cache');
-  config.downloadImpl = async (_, destination) => {
-    const lock = path.join(real, 'data', 'stackbite', '.stackbite-update', 'update.lock');
-    await fs.rename(lock, lock + '.old');
-    await fs.writeFile(lock, 'replacement');
-    await fs.writeFile(destination, value.bytes, { flag: 'wx' });
-  };
-  await assert.rejects(main(['setup'], config), /Installation changed while staging/);
-  await assert.rejects(fs.lstat(config.cache), { code: 'ENOENT' });
 });
 
 test('setup with a linked ~/.local installs at the link target and keeps the link', async t => {
@@ -266,52 +243,4 @@ test('setup with a linked ~/.local installs at the link target and keeps the lin
   await main(['setup', '--check'], config);
   assert.equal((await fs.lstat(link)).isSymbolicLink(), true);
   assert.equal((await fs.readdir(config.runtime)).length, 1);
-  const managed = path.join(target, 'share', 'stackbite', '.stackbite-update');
-  await fs.rm(path.dirname(managed), { recursive: true, force: true });
-  await fs.rm(config.runtime, { recursive: true, force: true });
-  await fs.mkdir(path.dirname(managed), { recursive: true });
-  await fs.symlink(target, managed, kind);
-  await assert.rejects(main(['setup'], config), /link or non-directory/);
-});
-
-test('setup and --version name what an unfinished removal waits for and the command that finishes it', async t => {
-  const area = await owned(t), packageRoot = path.resolve(__dirname, '../../..');
-  const entry = path.join(packageRoot, 'packaging', 'npm', 'bin', 'stackbite.js');
-  assert.ok((await fs.lstat(entry)).isFile());
-  assert.ok(require('../../../package.json').files.some(name => 'packaging/npm/bin/stackbite.js'.startsWith(name)), 'packed');
-  const root = path.join(area, 'data', 'stackbite'), state = path.join(area, "o'state");
-  await fs.mkdir(root, { recursive: true });
-  const config = options(area);
-  config.runtime = path.join(root, 'app');
-  config.environment = { HOME: area, USERPROFILE: area, XDG_DATA_HOME: path.join(area, 'data'), STACKBITE_STATE_DIR: state };
-  config.downloadImpl = () => assert.fail('a removal in progress downloaded');
-  const integration = { kind: 'integration', provider: 'cursor', reason: 'Refusing linked/reparse path: /home/u/.cursor' };
-  const journal = changes => fs.writeFile(path.join(root, '.stackbite-uninstall.json'), JSON.stringify({ schema: 'stackbite.uninstall.v1',
-    phase: 'stopped', state, remove_data: true, remaining: [integration], install_identity: { root, incarnation: 'a'.repeat(32) }, ...changes }));
-  const install = ` Then install again with \`npm install --global stackbite@${require('../../../package.json').version}\` and \`stackbite setup\`.`;
-  const told = async expected => {
-    await assert.rejects(main(['setup'], config), { message: expected });
-    const stdout = [];
-    config.output.length = 0;
-    assert.deepEqual(await main(['--version'], { ...config, stdout: { write: text => stdout.push(text) } }), { code: 0, signal: null });
-    assert.match(stdout.join(''), /^Stackbite \d/);
-    assert.deepEqual(config.output, [`Stackbite: ${expected}\n`]);
-  };
-  const start = 'Stackbite removal is in progress and has not finished.', command = `node "${entry}" uninstall --keep-data`;
-  await journal({});
-  await told(`${start} Waiting for: cursor integration (Refusing linked/reparse path: /home/u/.cursor). To finish it and keep the Rooms and Seats `
-    + `that are still there, run \`${command}\`. To remove them too, leave out \`--keep-data\`.` + install);
-  await journal({ remove_data: false, remaining: [1, 2, 3, 4, 5].map(id => ({ kind: 'file', path: '/f' + id, reason: 'changed' })) });
-  await told(`${start} Waiting for: /f1 (changed), /f2 (changed), /f3 (changed) and 2 more. To finish it, run \`${command}\`.` + install);
-  config.environment.STACKBITE_STATE_DIR = path.join(area, 'other');
-  await journal({ remove_data: false, remaining: [] });
-  await told(`${start} It belongs to the state directory ${state}. To finish it, run \`STACKBITE_STATE_DIR='${state.replace("'", "'\\''")}' ${command}\`.` + install);
-  const { removalNotice } = require('../lib/bootstrap/admission');
-  await fs.mkdir(path.join(area, 'local'));
-  await fs.rename(root, path.join(area, 'local', 'Stackbite'));
-  const windows = path.join(area, 'local', 'Stackbite');
-  await fs.writeFile(path.join(windows, '.stackbite-uninstall.json'), JSON.stringify({ schema: 'stackbite.uninstall.v1', phase: 'stopped', state,
-    remove_data: false, install_identity: { root: windows, incarnation: 'a'.repeat(32) } }));
-  assert.ok((await removalNotice({ LOCALAPPDATA: path.join(area, 'local'), STACKBITE_STATE_DIR: area }, 'win32'))
-    .includes(`run \`$env:STACKBITE_STATE_DIR='${state.replace("'", "''")}'; ${command}\``));
 });

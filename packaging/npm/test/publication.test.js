@@ -11,11 +11,6 @@ const { main } = require('./fixtures').bootstrap;
 const { fixture, publishFixture, owned: makeOwned } = require('./fixtures');
 
 const owned = t => makeOwned(t, 'a4n-');
-async function accepted(c, phase = 'prepared') {
-  await fs.mkdir(c.root, { recursive: true });
-  await fs.writeFile(path.join(c.root, '.stackbite-uninstall.json'), JSON.stringify({ schema: 'stackbite.uninstall.v1',
-    phase, request_id: 'owned-removal', accepted: true, state: c.environment.STACKBITE_STATE_DIR }));
-}
 function settings(c, extra = {}) {
   return { manifest: c.value.manifest, platform: process.platform, arch: process.arch, cache: c.cache,
     environment: c.environment, progress: () => {}, ...extra };
@@ -82,132 +77,6 @@ async function absentProduct(c) {
   }
 }
 
-for (const boundary of ['mkdir', 'open']) test(`ordinary uninstall before first preparation ${boundary} leaves zero download or residual`, async t => {
-  const c = await owned(t), pkg = await globalPackage(c);
-  const original = fs[boundary];
-  const location = path.join(c.root, '.stackbite-update', ...(boundary === 'open' ? ['update.lock'] : []));
-  let paused = false, removal;
-  fs[boundary] = async function (selected, ...args) {
-    if (!paused && selected === location) {
-      paused = true;
-      removal = await main(['uninstall'], settings(c, { ...pkg,
-        downloadImpl: () => assert.fail('removal downloaded'), spawnImpl: () => removePackage(pkg) }));
-      assert.deepEqual(removal, { code: 0, signal: null });
-      await assert.rejects(fs.lstat(pkg.packageRoot), { code: 'ENOENT' });
-    }
-    return original.call(this, selected, ...args);
-  };
-  try {
-    await assert.rejects(main(['setup'], settings(c, { ...pkg,
-      downloadImpl: () => assert.fail('stale setup downloaded'),
-      spawnImpl: () => assert.fail('stale setup launched') })), /ENOENT|registration changed/);
-  } finally { fs[boundary] = original; }
-  assert.equal(paused, true);
-  await absentProduct(c);
-  assert.equal(await fs.readFile(pkg.sentinel, 'utf8'), 'preserve');
-});
-
-for (const change of ['publisher-refusal', 'lock-byte', 'foreign-bytes', 'replacement-lock', 'replacement-package', 'new-lifetime', 'hardlink', 'control-redirect']) {
-  test(`cancelled genuine npm preparation settles only exact owned controls (${change})`, async t => {
-    const c = await owned(t), pkg = await globalPackage(c), file = path.join(c.root, '.stackbite-update/update.lock');
-    let preserved, stage;
-    await assert.rejects(main(['setup'], settings(c, { ...pkg,
-      async downloadImpl(spec, archive) {
-        await fs.writeFile(archive, c.value.bytes);
-        stage = path.dirname(archive);
-        if (change === 'publisher-refusal') return;
-        if (change === 'replacement-lock') {
-          await fs.unlink(file); await fs.writeFile(file, '');
-        } else if (change === 'hardlink') {
-          await fs.unlink(file); await fs.link(pkg.sentinel, file);
-        } else if (change === 'control-redirect') {
-          const foreign = path.join(c.area, 'foreign');
-          await fs.mkdir(foreign); await fs.writeFile(path.join(foreign, 'update.lock'), 'foreign');
-          await fs.unlink(file); await fs.rmdir(path.dirname(file));
-          await fs.symlink(foreign, path.dirname(file), process.platform === 'win32' ? 'junction' : 'dir');
-        } else if (change === 'new-lifetime') {
-          preserved = JSON.stringify({ installation_id: 'e'.repeat(32), home: c.area, state: c.environment.STACKBITE_STATE_DIR });
-          await fs.writeFile(path.join(c.root, 'default-install.json'), preserved);
-        } else if (change === 'lock-byte') {
-          const before = await fs.lstat(file, { bigint: true });
-          if (process.platform === 'win32') await fs.writeFile(file, '0');
-          const after = await fs.lstat(file, { bigint: true });
-          assert.equal(after.ino, before.ino);
-          assert.equal(await fs.readFile(file, 'utf8'), process.platform === 'win32' ? '0' : '');
-        } else await fs.writeFile(file, change === 'foreign-bytes' ? 'foreign' : '0');
-        await new Promise((resolve, reject) => { const child = removePackage(pkg); child.on('error', reject); child.on('exit', resolve); });
-        if (change === 'replacement-package') {
-          await fs.mkdir(pkg.packageRoot, { recursive: true });
-          await fs.writeFile(path.join(pkg.packageRoot, 'package.json'), '{"name":"stackbite"}');
-          await fs.writeFile(path.join(pkg.packageRoot, 'new-owner'), 'preserve');
-        }
-      },
-      spawnImpl: (_, args) => {
-        assert.equal(change, 'publisher-refusal', 'stale registration launched');
-        assert.equal(args[0], '--record-install');
-        const child = new EventEmitter();
-        const removal = removePackage(pkg);
-        removal.once('exit', () => child.emit('exit', 1, null));
-        removal.once('error', error => child.emit('error', error));
-        return child;
-      } })), change === 'publisher-refusal' ? /Runtime publication was refused/
-      : /ENOENT|registration changed|Installation changed|baseline file|link or non-directory/);
-    await assert.rejects(fs.lstat(stage), { code: 'ENOENT' });
-    if (['lock-byte', 'publisher-refusal'].includes(change)) await absentProduct(c);
-    else {
-      await fs.lstat(file);
-      if (change === 'foreign-bytes') assert.equal(await fs.readFile(file, 'utf8'), 'foreign');
-      if (change === 'new-lifetime') assert.equal(await fs.readFile(path.join(c.root, 'default-install.json'), 'utf8'), preserved);
-      if (change === 'replacement-package') assert.equal(await fs.readFile(path.join(pkg.packageRoot, 'new-owner'), 'utf8'), 'preserve');
-      if (change === 'hardlink') assert.equal(await fs.readFile(file, 'utf8'), 'preserve');
-      if (change === 'control-redirect') {
-        assert.equal(await fs.readFile(file, 'utf8'), 'foreign');
-        assert.equal((await fs.lstat(path.dirname(file))).isSymbolicLink(), true);
-      }
-    }
-    assert.equal(await fs.readFile(pkg.sentinel, 'utf8'), 'preserve');
-  });
-}
-
-test('accepted removal before first write makes no cache, download or engine launch', async t => {
-  const c = await owned(t);
-  await accepted(c);
-  await assert.rejects(main(['setup'], settings(c, {
-    downloadImpl: () => assert.fail('accepted removal downloaded'),
-    spawnImpl: () => assert.fail('accepted removal launched') })), /removal is in progress/);
-  await assert.rejects(fs.lstat(c.cache), { code: 'ENOENT' });
-  assert.deepEqual(await fs.readdir(c.root), ['.stackbite-uninstall.json']);
-});
-
-test('Windows fallback removal admission uses the locator root before any npm writes',
-  { skip: process.platform !== 'win32' }, async t => {
-  const c = await owned(t);
-  delete c.environment.LOCALAPPDATA;
-  c.root = path.join(c.environment.USERPROFILE, 'Stackbite');
-  c.cache = path.join(c.environment.USERPROFILE, 'AppData/Local/Stackbite/cache');
-  await accepted(c);
-  const options = settings(c, { downloadImpl: () => assert.fail('accepted removal downloaded'),
-    spawnImpl: () => assert.fail('accepted removal launched') });
-  delete options.cache;
-  await assert.rejects(main(['setup'], options), /removal is in progress/);
-  await assert.rejects(fs.lstat(c.cache), { code: 'ENOENT' });
-  assert.deepEqual(await fs.readdir(c.root), ['.stackbite-uninstall.json']);
-});
-
-test('acceptance during download cleans the owned external stage without publishing cache', async t => {
-  const c = await owned(t), stages = [];
-  await assert.rejects(main(['setup'], settings(c, {
-    async downloadImpl(spec, archive) {
-      stages.push(path.dirname(archive));
-      assert.ok(!archive.startsWith(c.cache + path.sep));
-      await fs.writeFile(archive, c.value.bytes);
-      await accepted(c);
-    }, spawnImpl: () => assert.fail('accepted staging launched publication') })), /removal is in progress/);
-  assert.equal(stages.length, 1);
-  for (const stage of stages) await assert.rejects(fs.lstat(stage), { code: 'ENOENT' });
-  await assert.rejects(fs.lstat(c.cache), { code: 'ENOENT' });
-});
-
 for (const localAppData of [true, false]) {
   test(`Windows default cache crosses actual setup/publication, warm start and no-runtime cleanup (LOCALAPPDATA=${localAppData})`,
     { skip: process.platform !== 'win32' }, async t => {
@@ -242,7 +111,7 @@ for (const localAppData of [true, false]) {
     await fs.writeFile(npmCli, `require('node:fs').rmSync(${JSON.stringify(packageRoot)}, {recursive:true});`);
     const cleanup = { ...options, packageRoot, nodeExecutable: process.execPath, npmCli };
     await assert.rejects(main(['setup'], { ...cleanup, downloadImpl: () => { throw Error('cancelled download'); } }), /cancelled download/);
-    assert.deepEqual(await fs.readdir(c.root), ['.stackbite-update']);
+    await assert.rejects(fs.lstat(c.root), { code: 'ENOENT' });
     assert.deepEqual(await main(['uninstall'], { ...cleanup, spawnImpl: spawn,
       downloadImpl: () => assert.fail('no-runtime uninstall downloaded') }), { code: 0, signal: null });
     for (const location of [c.root, c.cache, packageRoot, ...stages]) await assert.rejects(fs.lstat(location), { code: 'ENOENT' });
@@ -326,37 +195,6 @@ for (const kind of ['temporary-state', 'default-control', 'direct-home', 'cache-
   });
 }
 
-for (const replacement of [false, true]) {
-  test(`initial actual Node download cannot resurrect after full removal (replacement=${replacement})`, async t => {
-    const c = await owned(t), calls = [], stages = [], preserved = {};
-    const file = path.join(c.root, 'default-install.json');
-    const initial = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: engineFixture(c, []) });
-    await assert.rejects(main(['setup'], { ...initial,
-      async downloadImpl(spec, archive) {
-        stages.push(path.dirname(archive));
-        await assert.rejects(fs.stat(file), { code: 'ENOENT' });
-        await fs.writeFile(archive, c.value.bytes);
-        await fs.rm(c.root, { recursive: true });
-        await assert.rejects(fs.stat(path.join(c.root, '.stackbite-update', 'update.lock')), { code: 'ENOENT' });
-        await assert.rejects(fs.stat(c.root), { code: 'ENOENT' });
-        if (replacement) {
-          await main(['setup'], initial);
-          preserved.locator = await fs.readFile(file);
-          preserved.app = await fs.readdir(c.app);
-        }
-      }, spawnImpl: engineFixture(c, calls) }), /Installation changed while staging/);
-    assert.equal(calls.length, 0);
-    for (const stage of stages) await assert.rejects(fs.stat(stage), { code: 'ENOENT' });
-    if (replacement) {
-      assert.deepEqual(await fs.readFile(file), preserved.locator);
-      assert.deepEqual(await fs.readdir(c.app), preserved.app);
-    } else {
-      await assert.rejects(fs.stat(file), { code: 'ENOENT' });
-      await assert.rejects(fs.stat(c.cache), { code: 'ENOENT' });
-    }
-  });
-}
-
 test('cancelled initial Node download releases preparation for full removal', async t => {
   const c = await owned(t), pkg = await globalPackage(c), stages = [];
   await assert.rejects(main(['setup'], settings(c, { ...pkg,
@@ -366,66 +204,6 @@ test('cancelled initial Node download releases preparation for full removal', as
   assert.deepEqual(await main(['uninstall'], settings(c, { ...pkg,
     downloadImpl: () => assert.fail('removal downloaded'), spawnImpl: () => removePackage(pkg) })), { code: 0, signal: null });
   await assert.rejects(fs.stat(path.join(c.root, '.stackbite-update')), { code: 'ENOENT' });
-});
-
-test('initial preparation follows the user\'s own install root link and preserves its foreign files', async t => {
-  const c = await owned(t), foreign = path.join(c.area, 'foreign'), calls = [];
-  await fs.mkdir(foreign);
-  await fs.writeFile(path.join(foreign, 'sentinel'), 'foreign project');
-  await fs.mkdir(path.dirname(c.root), { recursive: true });
-  await fs.symlink(foreign, c.root, process.platform === 'win32' ? 'junction' : 'dir');
-  const sentinel = async () => assert.equal(await fs.readFile(path.join(foreign, 'sentinel'), 'utf8'), 'foreign project');
-  const real = spelled => path.join(foreign, path.relative(c.root, spelled));
-  const spawnImpl = (engine, args, config) => {
-    calls.push({ args, baseline: JSON.parse(config.env.STACKBITE_INSTALL_BASELINE) });
-    return engineFixture({ ...c, root: foreign }, [])(engine, [args[0], real(args[1]), args[2], args[3], args[4]], config);
-  };
-  await main(['setup'], settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl }));
-  const lock = path.join(c.root, '.stackbite-update', 'update.lock');
-  assert.deepEqual(calls[0].baseline.root, c.root);
-  assert.equal(calls[0].baseline.preparation.path, lock);
-  assert.equal((await fs.lstat(c.root)).isSymbolicLink(), true);
-  assert.deepEqual((await fs.readdir(foreign)).sort(), ['.stackbite-update', 'app', 'default-install.json', 'sentinel']);
-  await sentinel();
-  await fs.rm(path.join(foreign, '.stackbite-update'), { recursive: true });
-  await fs.rm(path.join(foreign, 'default-install.json'));
-  await fs.rm(path.join(foreign, 'app'), { recursive: true });
-  const elsewhere = path.join(c.area, 'elsewhere');
-  await fs.mkdir(elsewhere);
-  await fs.symlink(elsewhere, path.join(foreign, '.stackbite-update'), process.platform === 'win32' ? 'junction' : 'dir');
-  await assert.rejects(main(['setup'], settings(c, {
-    downloadImpl: () => assert.fail('redirected control directory downloaded'),
-    spawnImpl: () => assert.fail('redirected control directory launched') })), /link or non-directory/);
-  assert.deepEqual(await fs.readdir(elsewhere), []);
-  await sentinel();
-});
-
-test('initial preparation creates an absent link target and refuses a link others can rewrite',
-  { skip: process.platform === 'win32' && 'POSIX link ownership' }, async t => {
-  const c = await owned(t), target = path.join(c.area, 'later', 'stackbite');
-  await fs.mkdir(path.dirname(c.root), { recursive: true });
-  await fs.symlink(target, c.root);
-  await assert.rejects(main(['setup'], settings(c, {
-    async downloadImpl() { throw new Error('cancelled download'); },
-    spawnImpl: () => assert.fail('cancelled preparation launched') })), /cancelled download/);
-  assert.deepEqual(await fs.readdir(path.join(target, '.stackbite-update')), ['update.lock']);
-  await fs.rm(path.join(c.area, 'later'), { recursive: true });
-  await fs.chmod(path.dirname(c.root), 0o777);
-  await assert.rejects(main(['setup'], settings(c, {
-    downloadImpl: () => assert.fail('shared link downloaded'),
-    spawnImpl: () => assert.fail('shared link launched') })), /Not following link .*can be rewritten by another user/);
-  await assert.rejects(fs.lstat(path.join(c.area, 'later')), { code: 'ENOENT' });
-});
-
-test('initial preparation preserves a source repository before creating its control object', async t => {
-  const c = await owned(t);
-  await fs.mkdir(path.join(c.area, '.git'));
-  await fs.writeFile(path.join(c.area, 'sentinel'), 'foreign source');
-  await assert.rejects(main(['setup'], settings(c, {
-    downloadImpl: () => assert.fail('source-root preparation downloaded'),
-    spawnImpl: () => assert.fail('source-root preparation launched') })), /source repository/);
-  await assert.rejects(fs.stat(c.root), { code: 'ENOENT' });
-  assert.equal(await fs.readFile(path.join(c.area, 'sentinel'), 'utf8'), 'foreign source');
 });
 
 for (const legacy of [false, true]) for (const replacement of [false, true]) {
@@ -468,3 +246,13 @@ for (const legacy of [false, true]) for (const replacement of [false, true]) {
     }
   });
 }
+
+test('a first setup publishes into an installation that another setup made while it staged', async t => {
+  const c = await owned(t), calls = [];
+  const options = settings(c, { async downloadImpl(spec, archive) { await fs.writeFile(archive, c.value.bytes); }, spawnImpl: engineFixture(c, calls) });
+  assert.deepEqual(await main(['setup'], { ...options, async downloadImpl(spec, archive) {
+    await main(['setup'], options);
+    await fs.writeFile(archive, c.value.bytes);
+  } }), { code: 0, signal: null });
+  assert.deepEqual(calls.map(call => call.args.at(-1)), ['cache', 'select']);
+});

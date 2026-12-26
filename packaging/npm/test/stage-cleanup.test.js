@@ -125,30 +125,6 @@ test('only the stage this invocation created is removed', async t => {
   assert.equal(stageOwned(gone), false);
 });
 
-test('an unsettled installation preparation never replaces the primary error', async t => {
-  const area = await owned(t), { value, spec } = setup(area), out = capture();
-  const home = path.join(area, 'home');
-  await fs.mkdir(home);
-  const environment = { HOME: home, USERPROFILE: home };
-  const registrationSource = { packageRoot: null, async validate() {}, async close() {},
-    async absent() { throw Object.assign(new Error('SECONDARY_PREPARATION_FAILURE'), { code: 'EIO' }); } };
-  const common = { cache: path.join(area, 'cache'), environment, registrationSource, publishImpl: publishFixture,
-    stderr: out.stderr, progress() {} };
-  let thrown;
-  await assert.rejects(prepareBinary(spec, { ...common, downloadImpl: async () => { throw new Error('PRIMARY_DOWNLOAD_FAILURE'); } }),
-    error => { thrown = error; return true; });
-  assert.equal(thrown.message, 'PRIMARY_DOWNLOAD_FAILURE');
-  assert.deepEqual(thrown.cleanupDebt.map(debt => [debt.kind, debt.code, debt.message]),
-    [['installation preparation', 'EIO', 'SECONDARY_PREPARATION_FAILURE']]);
-  assert.equal(path.basename(thrown.cleanupDebt[0].path), 'update.lock');
-  assert.match(out.text(), /installation preparation cleanup did not finish \(EIO\); left in place: /);
-  const second = path.join(area, 'second');
-  await fs.mkdir(second);
-  await assert.rejects(prepareBinary(spec, { ...common, cache: path.join(area, 'cache-second'),
-    environment: { HOME: second, USERPROFILE: second }, downloadImpl: async (_, target) => fs.writeFile(target, value.bytes) }),
-    /SECONDARY_PREPARATION_FAILURE/);
-});
-
 test('settleCleanup keeps any primary outcome and reports each debt', async () => {
   const reports = [];
   const report = (debt, failed) => reports.push([debt.kind, debt.path, debt.code, failed]);

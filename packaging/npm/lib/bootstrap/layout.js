@@ -22,13 +22,12 @@ async function reachedDirectory(directory, environment, platform) {
   if (!selected) return directory;
   const root = installationRoot(environment, platform);
   const boundary = directory === root || inside(root, directory) ? root : selected;
-  const { followLayoutLink } = require('../uninstall-registration');
+  const { followLayoutLink } = require('./layout-link');
   return path.join((await followLayoutLink(boundary)).resolved, path.relative(boundary, directory));
 }
 async function selectedDirectory(directory, environment, platform) {
   return existingCacheDirectory(await reachedDirectory(directory, environment, platform));
 }
-const reachedRoot = (environment, platform) => reachedDirectory(installationRoot(environment, platform), environment, platform);
 async function sameLocation(a, b, platform) {
   if (typeof a !== 'string' || typeof b !== 'string' || !path.isAbsolute(a) || !path.isAbsolute(b)) return false;
   if (a === b) return true;
@@ -36,10 +35,4 @@ async function sameLocation(a, b, platform) {
   try { return spelling(await resolveCacheDirectory(a)) === spelling(await resolveCacheDirectory(b)); }
   catch { return false; }
 }
-async function ownLauncherLink(file, environment, platform, packageRoot) {
-  const { ownCommandLink } = require('../uninstall-registration');
-  if (await ownCommandLink(file, packageRoot, platform)) return true;
-  const resolved = path.join(await reachedDirectory(path.dirname(file), environment, platform), path.basename(file));
-  return resolved !== file && ownCommandLink(resolved, packageRoot, platform);
-}
-module.exports = { installationRoot, reachedDirectory, selectedDirectory, reachedRoot, sameLocation, ownLauncherLink };
+module.exports = { installationRoot, reachedDirectory, selectedDirectory, sameLocation };

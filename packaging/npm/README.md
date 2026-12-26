@@ -1,6 +1,6 @@
 # StackBite through npm and npx
 
-StackBite 0.12.6 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
+StackBite 0.13.0 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
 with glibc 2.28 or newer, and macOS Apple Silicon and Intel (macOS 13+).
 Node.js 22 or newer is required.
 The current [Node.js LTS](https://nodejs.org/en/download) is recommended.
@@ -24,7 +24,8 @@ stackbite setup
 stackbite
 ```
 
-Global installation installs the small launcher without a postinstall download.
+Global installation adds the `stackbite` and `stackbite-room` commands without
+a postinstall download. Use `stackbite-room --help` for Room and Seat commands.
 `stackbite setup` downloads and fully validates its pinned runtime without
 starting the app or backend, printing short stages to stderr. If setup is
 omitted, the first launch prepares the runtime with the same stages. Cached
@@ -72,14 +73,9 @@ on Linux and macOS. Room/state data is separate. Downloads use owned system-temp
 staging; interrupted preparation can be retried, and an invalid existing runtime
 is reported and left in place.
 
-A prepared runtime at that location that fails verification is not run.
-`stackbite --version`, `stackbite --help` and `stackbite uninstall --help`
-still print the pinned version or a short usage on stdout, and the reason and
-repair commands on stderr: `stackbite uninstall --keep-data`, then
-`stackbite setup` (first `npm install --global stackbite@<version>` if removal
-also removed the npm command). They exit 1, not 0, because the installation is
-unusable. Other commands fail with the verification error followed by the same
-repair commands.
+If a prepared runtime fails verification, the launcher reports the error and
+leaves the files in place. With no runtime installed, `--version` and `--help`
+can answer from the package pin.
 
 ## Mac architecture
 
@@ -99,19 +95,14 @@ platforms work as both controller and remote execution host.
 
 ## Update and remove
 
-Update a registry installation with `npm install --global stackbite@latest`.
-Each npm package pins one native release; the app's own `stackbite update` does
-not change the npm package version.
+Use `npm install --global stackbite@latest` followed by `stackbite setup`,
+or run `stackbite update` from a verified global installation.
 
 Preview product removal with `stackbite uninstall --preview` (`stackbite delete`
 is an alias). `stackbite uninstall` performs removal; add `--keep-data` to retain
 product data and hooks. Removal uses an already cached verified runtime; with
-no runtime installed, a new removal downloads nothing. When the prepared runtime
-fails verification, `stackbite uninstall` and `stackbite uninstall --preview`
-download a private verified copy of the pinned runtime for that command only
-and run it instead of the damaged one. This needs access to GitHub release
-downloads; without it the command stops and nothing is run or removed. Removal
-removes the verified global StackBite npm registration,
+no runtime installed, a new removal downloads nothing. If verification fails,
+removal stops. A successful uninstall removes the verified global npm registration,
 command shims and any connected host relays. npm itself, unrelated packages,
 shared prefix directories and npx caches remain.
 
@@ -124,13 +115,12 @@ Node-free installation, download the signed platform bundle (`.zip` or
 [latest release](https://github.com/Shinick-Han/stackbite/releases/latest).
 
 The public [Shinick-Han/stackbite](https://github.com/Shinick-Han/stackbite)
-repository distributes this thin launcher and verified compiled runtime releases;
-installers need no GitHub or npm login. The first-party source repository is
-private. The launcher downloads the exact pinned native release on first
-execution, verifies its archive, file checksums and product identity, then reuses
-a persistent binary cache. There is no postinstall download or provider
-installation. The first launch needs access to GitHub release downloads; later
-launches can run offline.
+repository distributes verified native bundles and the matching npm launcher
+archive (`.tgz`). The archive pins a specific release. On first launch the
+launcher downloads the native bundle and verifies the archive, file checksums
+and product identity. Later launches can reuse the verified runtime offline.
+Installers need no GitHub or npm login. The first-party source repository is
+private.
 
 ## Existing data and processes
 
@@ -149,13 +139,10 @@ capabilities before using newly added runtime features.
 
 For app commands, the launcher inherits terminal input/output and passes CLI
 arguments directly to the native app. It adds no screen renderer, agent provider
-or `STACKBITE_FRONTEND` value. Global npm installation creates the `stackbite`
-and `stackbite-room` commands.
+or `STACKBITE_FRONTEND` value.
 
-Installing a package, activating management and moving an existing Seat to a new
-owner are separate operations. Room/Seat definitions and saved history persist,
-but some provider conversations require manual resume and an owner change can
-replace generation/PID.
+After updating, run `stackbite restart` to restart the Room service while
+keeping live Seats running.
 
 ## License
 

@@ -44,7 +44,6 @@ for (const platform of ['win32', 'linux', 'darwin']) {
     'an alias outside the closed choice': m => { m.manifest.binaries['stackbite-launcher'].path = 'bin/' + m.entry; },
     'a wrong declared digest': m => { m.manifest.binaries['stackbite-launcher'].sha256 = 'a'.repeat(64); },
     'a wrong artifact kind': m => { m.manifest.artifacts[m.entry].kind = 'library'; },
-    'the other name also declared': m => { m.manifest.artifacts[m.legacy] = { ...m.manifest.artifacts[m.entry] }; },
     'a foreign role identity': m => { m.manifest.binaries['stackbite-launcher'].build_info = { ...m.manifest.binaries['stackbite-launcher'].build_info, binary: 'stackbite-tui' }; },
     'a different package commit': m => { m.manifest.commit = 'b'.repeat(40); },
     'an extra entry key': m => { m.manifest.binaries['stackbite-launcher'].alias = m.entry; },

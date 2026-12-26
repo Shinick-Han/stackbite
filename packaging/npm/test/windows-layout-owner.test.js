@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { judgeWindowsLink, readWindowsOwners, OTHER_OWNER, SHARED_HOLDER } = require('../lib/uninstall-registration');
+const { judgeWindowsLink, readWindowsOwners, OTHER_OWNER, SHARED_HOLDER } = require('../lib/bootstrap/layout-link');
 
 const windows = process.platform !== 'win32' && 'Windows owners';
 const SYSTEM = 'S-1-5-18', ADMINISTRATORS = 'S-1-5-32-544';
@@ -20,7 +20,7 @@ test('the reasons are the engine\'s own', async () => {
   if (!existsSync(path.join(root, 'rust/Cargo.toml'))) {
     assert.ok(!existsSync(path.join(root, 'rust')) && existsSync(path.join(root, 'install.sh'))
       && existsSync(path.join(root, 'install.ps1')), 'Unexpected checkout layout');
-    const source = await fs.readFile(path.join(__dirname, '../lib/uninstall-registration.js'), 'utf8');
+    const source = await fs.readFile(path.join(__dirname, '../lib/bootstrap/layout-link.js'), 'utf8');
     assert.ok(source.includes("const OTHER_OWNER = 'the link is owned by another user';"));
     assert.ok(source.includes("const SHARED_HOLDER = 'the directory holding the link can be rewritten by another user';"));
     assert.ok(source.includes(`const TRUSTED_INSTALLER = '${TRUSTED_INSTALLER}';`));

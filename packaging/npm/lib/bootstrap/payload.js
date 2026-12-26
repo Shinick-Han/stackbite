@@ -4,7 +4,6 @@ const { readdirSync, lstatSync, realpathSync } = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { LIMITS, fail, memberPath, inside, hashFileSync, readSmall, exists } = require('../common');
-const payloadProof = require('../payload-proof');
 
 async function payloadRoot(directory) {
   const info = await fs.lstat(directory);
@@ -31,7 +30,7 @@ function expectedMembers(hashes) {
   if (!expected.has('portable.json') || !expected.has('runtime/build-info.json')) fail('Required release metadata is missing');
   return expected;
 }
-function payloadFiles(root, expected, hashes, { stamps = null, hash = true } = {}) {
+function payloadFiles(root, expected, hashes) {
   const actual = new Set();
   let total = 0, entries = 0, hashError = null;
   function checkHash(relative, resolved) {
@@ -54,8 +53,7 @@ function payloadFiles(root, expected, hashes, { stamps = null, hash = true } = {
       total += resolvedInfo.size;
       if (total > LIMITS.expanded) fail('Cached release exceeds expansion limit');
       actual.add(relative);
-      if (hash && expected.has(relative)) checkHash(relative, resolved);
-      if (stamps) stamps.push(payloadProof.stamp(relative, resolved));
+      if (expected.has(relative)) checkHash(relative, resolved);
     }
   }
   visit(root);
@@ -98,20 +96,15 @@ async function nativeExecutable(root, spec, name = 'stackbite') {
 async function publicExecutable(root, spec, hashes) {
   const engine = await nativeExecutable(root, spec);
   const suffix = spec.platform === 'win32' ? '.exe' : '';
-  const legacy = 'stackbite-launcher' + suffix, entryName = 'stackbite' + suffix;
-  const pinned = Object.hasOwn(hashes, legacy);
-  if (!pinned && await exists(path.join(root, legacy))) fail('Native entry is present without a release pin');
-  const manifest = pinned || Object.hasOwn(hashes, 'manifest.json')
+  const name = 'stackbite' + suffix;
+  const manifest = Object.hasOwn(hashes, 'manifest.json')
     ? JSON.parse((await readSmall(path.join(root, 'manifest.json'))).toString('utf8')) : null;
   const entry = manifest?.binaries?.['stackbite-launcher'], info = entry?.build_info;
-  if (!pinned && entry === undefined) return engine;
-  const name = pinned ? legacy : entryName, other = pinned ? entryName : legacy;
+  if (entry === undefined) return engine;
   const target = { 'win32-x64': 'x86_64-pc-windows-msvc', 'win32-arm64': 'aarch64-pc-windows-msvc', 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu', 'darwin-x64': 'x86_64-apple-darwin', 'darwin-arm64': 'aarch64-apple-darwin' }[spec.key];
   if (!terminalBuildMatches(manifest, spec, target) || !launcherPinMatches(manifest, entry, name, hashes)
-      || Object.hasOwn(manifest.artifacts ?? {}, other)
       || !launcherBuildInfoMatches(info, spec, target)) fail('Native entry package identity or pin is invalid');
-  const launcher = await nativeExecutable(root, spec, name.slice(0, name.length - suffix.length));
-  return spec.platform === 'win32' ? engine : launcher;
+  return engine;
 }
 function terminalBuildMatches(manifest, spec, target) {
   return manifest.schema === 'stackbite-rust-terminal-build-v1' && manifest.product === 'Stackbite'
@@ -127,23 +120,11 @@ function launcherBuildInfoMatches(info, spec, target) {
     && info.product === 'Stackbite' && info.binary === 'stackbite-launcher' && info.version === spec.version
     && info.commit === spec.commit && info.target === target && info.protocol === 1;
 }
-async function validatePayload(directory, spec, { proof = null } = {}) {
+async function validatePayload(directory, spec) {
   const root = await payloadRoot(directory);
   const { hashes, metadata } = await pinnedDocuments(root, spec);
   const expected = expectedMembers(hashes);
-  let actual;
-  if (!proof) actual = payloadFiles(root, expected, hashes);
-  else {
-    const before = [];
-    actual = payloadFiles(root, expected, hashes, { stamps: before, hash: false });
-    const claimed = payloadProof.claim(root, spec, before);
-    proof.taken = !proof.renew && payloadProof.holds(proof, root, claimed);
-    if (!proof.taken) {
-      const after = [];
-      actual = payloadFiles(root, expected, hashes, { stamps: after });
-      if (payloadProof.claim(root, spec, after) === claimed) payloadProof.keep(proof, root, claimed);
-    }
-  }
+  const actual = payloadFiles(root, expected, hashes);
   await checkMemberSet(root, spec, hashes, expected, actual);
   await checkProductIdentity(root, spec, metadata);
   return publicExecutable(root, spec, hashes);

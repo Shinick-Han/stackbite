@@ -17,11 +17,6 @@ async function pinnedTarget(runtime, spec) {
   try { await pinnedDocuments(await payloadRoot(canonical), spec); return canonical; }
   catch (error) { if (/manifest or metadata SHA-256 mismatch/.test(error.message)) return path.join(runtime, runtimeName(spec, true)); throw error; }
 }
-function previousCacheHome(home, cache, platform) {
-  const spelling = value => platform === 'win32' ? value.toLowerCase() : value;
-  return typeof home === 'string' && path.isAbsolute(home) && /^v1-[a-f0-9]{64}$/.test(path.basename(home))
-    && !!cache && spelling(path.dirname(path.resolve(home))) === spelling(cache);
-}
 async function portableMetadata(root) {
   try { return JSON.parse((await readSmall(path.join(root, 'portable.json'), 16384)).toString('utf8')); }
   catch { return null; }
@@ -30,28 +25,6 @@ function portableMatches(value, spec) {
   return !!value && typeof value === 'object' && value.product === 'Stackbite' && value.command === 'stackbite'
     && value.version === spec.version && value.commit === spec.commit
     && (Object.hasOwn(value, 'platform') ? value.platform : spec.platform === 'win32' ? spec.host : undefined) === spec.host;
-}
-async function literalPath(home) {
-  if (!path.isAbsolute(home) || path.resolve(home) !== home) return false;
-  for (let ancestor = home; ; ancestor = path.dirname(ancestor)) {
-    let info = null;
-    try { info = await fs.lstat(ancestor); } catch (error) { if (error.code !== 'ENOENT') return false; }
-    if (info?.isSymbolicLink() || info && await exists(path.join(ancestor, '.git'))) return false;
-    if (ancestor === path.dirname(ancestor)) return true;
-  }
-}
-async function formerCache(home, spec) {
-  if (typeof home !== 'string' || !/^v1-[a-f0-9]{64}$/.test(path.basename(home))
-      || path.basename(path.dirname(home)) !== 'stackbite') return null;
-  try {
-    if (!await literalPath(home) || !(await fs.lstat(home)).isDirectory()) return null;
-  } catch { return null; }
-  return portableMatches(await portableMetadata(home), spec) ? home : null;
-}
-async function formerSelection(saved, environment, spec) {
-  const state = environment.STACKBITE_STATE_DIR;
-  if (state && !await sameLocation(path.resolve(state), saved?.state, spec.platform)) return null;
-  return formerCache(saved?.home, spec);
 }
 function runtimeDirectory(environment, platform) {
   return path.join(installationRoot(environment, platform), 'app');
@@ -66,6 +39,18 @@ async function establishedLocator(root) {
       && /^[a-f0-9]{32}$/.test(saved.installation_id) ? saved : null;
   }
   return null;
+}
+async function firstLocator(root) {
+  for (const name of ['default-install.json', 'install.json']) {
+    const file = path.join(root, name);
+    if (!await exists(file)) continue;
+    return JSON.parse((await readSmall(file, 16384)).toString('utf8').replace(/^\uFEFF/, ''));
+  }
+  return undefined;
+}
+function onceLocator(root) {
+  let read = null;
+  return () => (read ??= firstLocator(root));
 }
 async function installationLocator(environment, platform) {
   const root = installationRoot(environment, platform);
@@ -84,10 +69,10 @@ async function anotherPin(root) {
     return hashes['portable.json'] === createHash('sha256').update(metadata).digest('hex');
   } catch { return false; }
 }
-async function selectedImage(environment, spec, cache, saved, former) {
-  if (!saved || previousCacheHome(saved.home, cache, spec.platform)) return null;
+async function selectedImage(environment, spec, saved) {
+  if (!saved) return null;
   for (const home of [environment.STACKBITE_HOME, saved.home]) {
-    if (typeof home !== 'string' || !path.isAbsolute(home) || home === former) continue;
+    if (typeof home !== 'string' || !path.isAbsolute(home)) continue;
     const root = await sameRelease(home, spec);
     if (!root) continue;
     try { await pinnedDocuments(root, spec); }
@@ -96,12 +81,4 @@ async function selectedImage(environment, spec, cache, saved, former) {
   }
   return null;
 }
-async function verifiedImage(home, spec) {
-  if (!home) return null;
-  try { await validatePayload(home, spec); } catch { return null; }
-  return home;
-}
-async function previousImage(legacy, cache, spec) {
-  return await existingCacheDirectory(cache) && await exists(legacy) ? verifiedImage(legacy, spec) : null;
-}
-module.exports = { runtimeName, pinnedTarget, previousCacheHome, formerCache, formerSelection, runtimeDirectory, installationLocator, selectedImage, verifiedImage, previousImage };
+module.exports = { runtimeName, pinnedTarget, runtimeDirectory, installationLocator, firstLocator, onceLocator, selectedImage };

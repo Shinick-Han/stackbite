@@ -6,9 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { main } = require('./fixtures').bootstrap;
 const { fixture, publishFixture } = require('./fixtures');
-const { registration, removeRegistration } = require('../lib/uninstall-registration');
-const { explicitApply, descriptor, resumeWithoutRuntime, processesDone } = require('../lib/uninstall-registration');
-const { createHash } = require('node:crypto');
+const { registration, explicitApply, descriptor, registrationOnly, npmProgram } = require('../lib/uninstall-registration');
 const { EventEmitter } = require('node:events');
 
 test('uninstall and delete never download a missing runtime', async t => {
@@ -34,13 +32,13 @@ async function registered(t) {
   return { prefix, packageRoot };
 }
 
-test('explicit accepted removal uses npm for this exact global registration without scripts or network', async t => {
+test('with nothing native installed npm removes this exact global registration without scripts or network', async t => {
   const { prefix, packageRoot } = await registered(t);
-  const calls = [];
+  const area = path.dirname(prefix), calls = [];
+  const environment = { HOME: path.join(area, 'home'), USERPROFILE: path.join(area, 'home'), LOCALAPPDATA: path.join(area, 'local') };
   const launch = async (...args) => { calls.push(args); await fs.rm(packageRoot, { recursive: true }); return { code: 0, signal: null }; };
-  const accepted = { code: 2, signal: null };
-  assert.deepEqual(await removeRegistration(['uninstall', '--all', '--apply'], accepted, {}, launch,
-    { packageRoot, platform: 'win32', npmCli: 'inert-npm-cli.js', nodeExecutable: 'inert-node' }), accepted);
+  const options = { packageRoot, platform: 'win32', npmCli: 'inert-npm-cli.js', nodeExecutable: 'inert-node' };
+  assert.deepEqual(await registrationOnly(['uninstall', '--all', '--apply'], environment, launch, options), { code: 0, signal: null });
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], 'inert-node');
   assert.deepEqual(calls[0][1], ['inert-npm-cli.js', 'uninstall', '--global', '--prefix', prefix,
@@ -49,14 +47,53 @@ test('explicit accepted removal uses npm for this exact global registration with
   await assert.rejects(fs.stat(packageRoot), { code: 'ENOENT' });
 });
 
-test('preview and native refusal never invoke npm; source and npx registrations remain', async t => {
+test('an npm that leaves the package, or none at all, names the package and the command that removes it', async t => {
+  const { prefix, packageRoot } = await registered(t);
+  const area = path.dirname(prefix);
+  const environment = { HOME: path.join(area, 'home'), USERPROFILE: path.join(area, 'home'), LOCALAPPDATA: path.join(area, 'local') };
+  const residue = { code: 'STACKBITE_NPM_REGISTRATION_REMAINS', registrationPrefix: prefix };
+  await assert.rejects(registrationOnly(['uninstall'], environment, async () => ({ code: 1, signal: null }),
+    { packageRoot, platform: 'win32', npmCli: 'inert-npm-cli.js', nodeExecutable: 'inert-node' }),
+  { ...residue, message: /npm did not remove the package\. Remove it with: npm uninstall --global --prefix / });
+  const node = path.join(area, 'bare', 'node.exe');
+  await fs.mkdir(path.dirname(node));
+  await fs.writeFile(node, 'inert node without npm');
+  await assert.rejects(registrationOnly(['uninstall'], environment, () => assert.fail('no npm to run'),
+    { packageRoot, platform: 'win32', nodeExecutable: node }),
+  { ...residue, message: /No verified npm CLI was found \(checked prefix: absent, node: absent\)/ });
+  assert.equal((await fs.stat(packageRoot)).isDirectory(), true);
+});
+
+test('npm is the one in the registration prefix or beside this Node, and only by its own metadata', async t => {
+  const { prefix } = await registered(t);
+  const area = path.dirname(prefix), node = path.join(area, 'dist', 'node.exe');
+  const place = async (root, metadata = { name: 'npm', version: '11.0.0', bin: { npm: 'bin/npm-cli.js' } }) => {
+    await fs.mkdir(path.join(root, 'bin'), { recursive: true });
+    await fs.writeFile(path.join(root, 'package.json'), JSON.stringify(metadata));
+    await fs.writeFile(path.join(root, 'bin', 'npm-cli.js'), '// inert');
+    return fs.realpath(path.join(root, 'bin', 'npm-cli.js'));
+  };
+  await fs.mkdir(path.dirname(node));
+  await fs.writeFile(node, 'inert');
+  const beside = await place(path.join(area, 'dist', 'node_modules', 'npm'));
+  assert.equal(await npmProgram(node, { platform: 'win32', prefix }), beside);
+  const own = await place(path.join(prefix, 'node_modules', 'npm'));
+  assert.equal(await npmProgram(node, { platform: 'win32', prefix }), own);
+  for (const metadata of [{ name: 'not-npm', version: '1.0.0', bin: { npm: 'bin/npm-cli.js' } },
+    { name: 'npm', version: '11.0.0', bin: { npm: 'elsewhere.js' } }]) {
+    await place(path.join(prefix, 'node_modules', 'npm'), metadata);
+    await place(path.join(area, 'dist', 'node_modules', 'npm'), metadata);
+    await assert.rejects(npmProgram(node, { platform: 'win32', prefix }),
+      { code: 'STACKBITE_NPM_CLI_UNAVAILABLE', message: /prefix: npm metadata mismatch, node: npm metadata mismatch/ });
+  }
+});
+
+test('previews never invoke npm; source and npx registrations remain', async t => {
   const { packageRoot, prefix } = await registered(t);
   const launch = async () => assert.fail('npm must not run');
-  const ok = { code: 0, signal: null };
-  await removeRegistration(['delete', '--preview'], ok, {}, launch, { packageRoot });
-  await removeRegistration(['uninstall', '--preview'], { code: 2 }, {}, launch, { packageRoot });
-  await removeRegistration(['uninstall', '--all', '--apply', '--help'], ok, {}, launch, { packageRoot });
-  await removeRegistration(['delete', '--apply'], { code: 1 }, {}, launch, { packageRoot });
+  for (const argv of [['delete', '--preview'], ['uninstall', '--preview'], ['uninstall', '--all', '--apply', '--help']]) {
+    assert.equal(await registrationOnly(argv, {}, launch, { packageRoot, platform: 'win32' }), null);
+  }
   assert.equal(await registration(path.join(prefix, 'source')), null);
   const npx = path.join(prefix, '_npx', 'hash', 'node_modules', 'stackbite');
   await fs.mkdir(npx, { recursive: true });
@@ -95,98 +132,6 @@ test('npm descriptor is exact, resolves executable paths and never claims a sour
   await assert.rejects(descriptor({ packageRoot, platform:'win32',nodeExecutable:node,npmCli:cli }), /Source npm package preserved/);
 });
 
-test('missing runtime resumes only the exact pinned accepted journal capsule without rewriting it', async t => {
-  const { prefix } = await registered(t);
-  const root = path.join(prefix, 'Stackbite');
-  await fs.mkdir(root);
-  const journal = path.join(root, '.stackbite-uninstall.json'), helper = journal.replace(/\.json$/, '.sh');
-  const bytes = Buffer.from('#!/bin/sh\n# inert test capsule\n');
-  await fs.writeFile(helper, bytes);
-  const capsule = journal.replace(/\.json$/, '.cleanup'), nativeBytes = Buffer.from('inert current native capsule');
-  await fs.writeFile(capsule, nativeBytes);
-  const record = { schema: 'stackbite.uninstall.v1', accepted: true, processes_settled: true,
-    request_id: 'same-removal', install_identity: { root, incarnation: 'a'.repeat(32) },
-    recovery_command: ['sh', helper], helper_files: [
-      { path: helper, sha256: createHash('sha256').update(bytes).digest('hex') },
-      { path: capsule, sha256: createHash('sha256').update(nativeBytes).digest('hex') }] };
-  await fs.writeFile(journal, JSON.stringify(record));
-  const before = await fs.readFile(journal);
-  const calls = [], launch = async (...args) => { calls.push(args); return { code: 2, signal: null }; };
-  assert.deepEqual(await resumeWithoutRuntime(['uninstall'], {}, launch, { installRoot: root, platform: 'linux' }), { code: 2, signal: null });
-  assert.deepEqual(calls[0].slice(0, 2), [capsule, ['--internal-uninstall-finalize', journal, 'same-removal']]);
-  assert.deepEqual(await fs.readFile(journal), before);
-  await fs.writeFile(capsule, 'changed capsule bytes, same file identity');
-  await assert.rejects(resumeWithoutRuntime(['uninstall'], {}, launch, { installRoot: root, platform: 'linux' }), /capsule changed/);
-  assert.equal(calls.length, 1);
-  await fs.writeFile(capsule, nativeBytes);
-  await fs.writeFile(helper, 'replaced script');
-  await assert.rejects(resumeWithoutRuntime(['uninstall'], {}, launch, { installRoot: root, platform: 'linux' }), /capsule changed/);
-  assert.equal(calls.length, 1);
-  assert.equal(await resumeWithoutRuntime(['uninstall', '--preview'], {}, launch, { installRoot: root, platform: 'linux' }), null);
-  record.processes_settled = false;
-  await fs.writeFile(journal, JSON.stringify(record));
-  assert.equal(await resumeWithoutRuntime(['delete'], {}, launch, { installRoot: root, platform: 'linux' }), null);
-});
-
-test('one finalize-eligibility contract: released only over a validated waiver, never settled', () => {
-  const entry = { bytes: 'x', sha256: 'a'.repeat(64), waived: ['evidence_unreadable'], report: {}, signalled: false };
-  const released = waived => ({ processes_settled: false, processes_released: true, waived_recovery_members: waived });
-  const cases = [
-    ['settled', { processes_settled: true }, true],
-    ['released_valid', released({ s: [entry] }), true],
-    ['released_signalled', released({ s: [{ ...entry, signalled: true }] }), false],
-    ['released_empty', released({ s: [] }), false],
-    ['released_no_map', released([entry]), false],
-    ['released_bad_hash', released({ s: [{ ...entry, sha256: 'A'.repeat(64) }] }), false],
-    ['released_short_hash', released({ s: [{ ...entry, sha256: 'a' }] }), false],
-    ['released_no_bytes', released({ s: [{ ...entry, bytes: null }] }), false],
-    ['released_no_reason', released({ s: [{ ...entry, waived: [] }] }), false],
-    ['released_bad_report', released({ s: [{ ...entry, report: 'r' }] }), false],
-    ['released_non_array', released({ s: [entry], t: 'x' }), false],
-    ['valid_not_released', { processes_released: false, waived_recovery_members: { s: [entry] } }, false],
-    ['released_without_waiver', { processes_released: true }, false],
-    ['settled_truthy', { processes_settled: 1 }, false],
-    ['nothing', {}, false],
-  ];
-  for (const [name, record, done] of cases) assert.equal(processesDone(record), done, name);
-});
-
-test('missing runtime continues a waived accepted journal only over a validated released waiver', async t => {
-  const { prefix } = await registered(t);
-  const root = path.join(prefix, 'Stackbite');
-  await fs.mkdir(root);
-  const journal = path.join(root, '.stackbite-uninstall.json'), helper = journal.replace(/\.json$/, '.sh');
-  const bytes = Buffer.from('#!/bin/sh\n# inert test capsule\n');
-  await fs.writeFile(helper, bytes);
-  const capsule = journal.replace(/\.json$/, '.cleanup'), nativeBytes = Buffer.from('inert current native capsule');
-  await fs.writeFile(capsule, nativeBytes);
-  const entry = { bytes: 'x', sha256: createHash('sha256').update('"x"').digest('hex'),
-    waived: ['evidence_unreadable'], report: { request_id: 'same-removal' }, signalled: false };
-  const record = { schema: 'stackbite.uninstall.v1', accepted: true, processes_settled: false,
-    processes_released: true, waived_recovery_members: { [path.join(root, 'state')]: [entry] },
-    request_id: 'same-removal', install_identity: { root, incarnation: 'a'.repeat(32) },
-    recovery_command: ['sh', helper], helper_files: [
-      { path: helper, sha256: createHash('sha256').update(bytes).digest('hex') },
-      { path: capsule, sha256: createHash('sha256').update(nativeBytes).digest('hex') }] };
-  const calls = [], launch = async (...args) => { calls.push(args); return { code: 2, signal: null }; };
-  const options = { installRoot: root, platform: 'linux' };
-  for (const change of [{ processes_released: false },
-    { waived_recovery_members: { s: [{ ...entry, signalled: true }] } },
-    { waived_recovery_members: {} }]) {
-    await fs.writeFile(journal, JSON.stringify({ ...record, ...change }));
-    const before = await fs.readFile(journal);
-    assert.equal(await resumeWithoutRuntime(['uninstall'], {}, launch, options), null);
-    assert.deepEqual(await fs.readFile(journal), before);
-  }
-  assert.equal(calls.length, 0);
-  await fs.writeFile(journal, JSON.stringify(record));
-  const before = await fs.readFile(journal);
-  assert.deepEqual(await resumeWithoutRuntime(['uninstall'], {}, launch, options), { code: 2, signal: null });
-  assert.deepEqual(calls[0].slice(0, 2), [capsule, ['--internal-uninstall-finalize', journal, 'same-removal']]);
-  assert.deepEqual(await fs.readFile(journal), before);
-  assert.equal(JSON.parse(before).processes_settled, false);
-});
-
 async function freshRegistration(t, platform = process.platform) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'stackbite-registration-only-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -213,111 +158,12 @@ function installRoot(environment, platform = process.platform) {
     platform === 'win32' ? 'Stackbite' : 'stackbite');
 }
 
-for (const mode of ['same-home', 'distinct-home', 'localappdata', 'home-only']) {
-  test(`ordinary Windows uninstall resumes the canonical accepted capsule (${mode})`, async t => {
-    const { root: area, packageRoot, environment } = await freshRegistration(t, 'win32');
-    if (mode !== 'localappdata') delete environment.LOCALAPPDATA;
-    if (mode === 'distinct-home' || mode === 'localappdata') environment.HOME = path.join(area, 'other-home');
-    if (mode === 'home-only') delete environment.USERPROFILE;
-    const root = installRoot(environment, 'win32');
-    await fs.mkdir(root, { recursive: true });
-    const journal = path.join(root, '.stackbite-uninstall.json');
-    const helper = journal.replace(/\.json$/, '.ps1'), bytes = Buffer.from('# inert pinned capsule\n');
-    await fs.writeFile(helper, bytes);
-    const record = { schema: 'stackbite.uninstall.v1', accepted: true, processes_settled: true,
-      request_id: 'same-removal', install_identity: { root, incarnation: 'a'.repeat(32) },
-      recovery_command: ['powershell.exe', '-NoProfile', '-File', helper],
-      helper_files: [{ path: helper, sha256: createHash('sha256').update(bytes).digest('hex') }] };
-    await fs.writeFile(journal, JSON.stringify(record));
-    const before = await fs.readFile(journal);
-    const unknown = path.join(root, 'unknown-file');
-    await fs.writeFile(unknown, 'preserve unknown');
-    const calls = [], options = { manifest: fixture('win32').manifest, platform: 'win32', arch: 'x64',
-      packageRoot, environment, progress: () => {},
-      downloadImpl: () => assert.fail('removal downloaded a runtime'),
-      spawnImpl(executable, args, spawnOptions) {
-        calls.push({ executable, args, environment: spawnOptions.env });
-        const child = new EventEmitter();
-        process.nextTick(() => child.emit('exit', 2, null));
-        return child;
-      } };
-    for (let attempt = 0; attempt < 2; attempt++) {
-      assert.deepEqual(await main(['uninstall'], options), { code: 2, signal: null });
-      assert.deepEqual(await fs.readFile(journal), before);
-    }
-    assert.equal(calls.length, 2);
-    for (const call of calls) {
-      assert.equal(call.executable, 'powershell.exe');
-      assert.deepEqual(call.args, ['-NoProfile', '-File', helper]);
-      assert.deepEqual(call.environment, environment);
-    }
-    const standalone = path.join(area, 'standalone', 'uninstall-registration.js');
-    await fs.mkdir(path.dirname(standalone));
-    await fs.copyFile(path.join(__dirname, '../lib/uninstall-registration.js'), standalone);
-    const recovered = require(standalone).resumeWithoutRuntime;
-    let standaloneCalls = 0;
-    assert.deepEqual(await recovered(['uninstall'], environment, async (exe, args) => {
-      standaloneCalls++;
-      assert.equal(exe, 'powershell.exe');
-      assert.deepEqual(args, ['-NoProfile', '-File', helper]);
-      return { code: 2, signal: null };
-    }, { platform: 'win32' }), { code: 2, signal: null });
-    assert.equal(standaloneCalls, 1);
-    assert.deepEqual(await fs.readFile(journal), before);
-    await fs.writeFile(helper, 'replacement capsule');
-    await assert.rejects(main(['uninstall'], options), /capsule changed/);
-    assert.equal(calls.length, 2);
-    assert.equal(await fs.readFile(helper, 'utf8'), 'replacement capsule');
-    assert.deepEqual(await fs.readFile(journal), before);
-    assert.equal(await fs.readFile(unknown, 'utf8'), 'preserve unknown');
-    assert.equal(await fs.readFile(path.join(packageRoot, 'package.json'), 'utf8'), '{"name":"stackbite"}');
-  });
-}
-
 async function prepare(environment, bytes = '', platform = process.platform) {
   const root = installRoot(environment, platform), file = path.join(root, '.stackbite-update', 'update.lock');
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, bytes);
   return { root, file };
 }
-
-for (const bytes of ['', '0']) test(`ordinary npm uninstall cancels actual initial download with held preparation (${JSON.stringify(bytes)})`, async t => {
-  const { root, packageRoot, environment } = await freshRegistration(t);
-  const sample = fixture(process.platform), stages = [];
-  const cli = path.join(root, 'inert-npm.js');
-  await fs.writeFile(cli, `require('node:fs').rmSync(${JSON.stringify(packageRoot)}, {recursive:true});process.exitCode=4;`);
-  const options = { manifest: sample.manifest, platform: process.platform, arch: process.platform === 'darwin' ? 'arm64' : 'x64',
-    glibcVersionRuntime: '2.28', packageRoot, environment, nodeExecutable: process.execPath, npmCli: cli, progress: () => {} };
-  await assert.rejects(main(['setup'], { ...options, async downloadImpl(spec, archive) {
-    stages.push(path.dirname(archive));
-    const file = path.join(installRoot(environment), '.stackbite-update', 'update.lock');
-    assert.equal(await fs.readFile(file, 'utf8'), '');
-    if (bytes) await fs.writeFile(file, bytes);
-    assert.deepEqual(await main(['uninstall'], { ...options,
-      downloadImpl: () => assert.fail('uninstall downloaded a runtime') }), { code: 0, signal: null });
-    await assert.rejects(fs.lstat(installRoot(environment)), { code: 'ENOENT' });
-    await assert.rejects(fs.lstat(packageRoot), { code: 'ENOENT' });
-    await fs.writeFile(archive, sample.bytes);
-  }, spawnImpl: () => assert.fail('old publisher executed after ordinary uninstall') }), /Installation changed while staging/);
-  for (const stage of stages) await assert.rejects(fs.lstat(stage), { code: 'ENOENT' });
-  await assert.rejects(fs.lstat(installRoot(environment)), { code: 'ENOENT' });
-  await assert.rejects(fs.lstat(path.join(environment.XDG_CACHE_HOME, 'stackbite')), { code: 'ENOENT' });
-  assert.equal(await fs.readFile(path.join(root, '.nvm/foreign-source'), 'utf8'), 'nvm source');
-  assert.equal(await fs.readFile(path.join(path.dirname(packageRoot), 'unrelated/package.json'), 'utf8'), '{"name":"unrelated"}');
-});
-
-test('cancelled download leaves only preparation removable by ordinary npm uninstall', async t => {
-  const { root, packageRoot, environment } = await freshRegistration(t);
-  const sample = fixture(process.platform), cli = path.join(root, 'inert-npm.js');
-  await fs.writeFile(cli, `require('node:fs').rmSync(${JSON.stringify(packageRoot)}, {recursive:true});`);
-  const options = { manifest: sample.manifest, platform: process.platform, arch: process.platform === 'darwin' ? 'arm64' : 'x64',
-    glibcVersionRuntime: '2.28', packageRoot, environment, nodeExecutable: process.execPath, npmCli: cli, progress: () => {} };
-  await assert.rejects(main(['setup'], { ...options, downloadImpl: () => { throw Error('cancelled download'); } }), /cancelled download/);
-  assert.deepEqual(await fs.readdir(installRoot(environment)), ['.stackbite-update']);
-  assert.deepEqual(await main(['uninstall'], options), { code: 0, signal: null });
-  await assert.rejects(fs.lstat(installRoot(environment)), { code: 'ENOENT' });
-  await assert.rejects(fs.lstat(packageRoot), { code: 'ENOENT' });
-});
 
 test('Windows preparation fallback uses the publisher USERPROFILE when HOME differs', async t => {
   const { root: area, packageRoot, environment } = await freshRegistration(t, 'win32');
@@ -355,8 +201,8 @@ for (const kind of ['npm-cache', 'locator-cache']) {
   });
 }
 
-for (const kind of ['bytes', 'oversized', 'hardlink', 'file-redirect', 'root-redirect', 'control-redirect', 'source',
-  'unknown-directory', 'unknown-control', 'locator', 'journal', 'native-claim', 'manifest', 'runtime', 'custom-state', 'foreign-root', 'replaced-file', 'late-replaced-file']) {
+for (const kind of ['bytes', 'oversized', 'file-redirect', 'root-redirect', 'control-redirect',
+  'unknown-control', 'locator', 'native-claim', 'manifest', 'runtime', 'custom-state']) {
   test(`preparation-only removal preserves unsafe or nonempty installation (${kind})`, async t => {
     const { root: area, packageRoot, environment } = await freshRegistration(t);
     const { root, file } = await prepare(environment);
@@ -366,7 +212,6 @@ for (const kind of ['bytes', 'oversized', 'hardlink', 'file-redirect', 'root-red
     await fs.writeFile(path.join(foreign, 'sentinel'), 'foreign project');
     if (kind === 'bytes') await fs.writeFile(file, 'x');
     else if (kind === 'oversized') await fs.writeFile(file, 'unknown');
-    else if (kind === 'hardlink') await fs.link(file, path.join(foreign, 'linked-lock'));
     else if (kind === 'file-redirect') {
       await fs.unlink(file);
       await fs.symlink(foreign, file, process.platform === 'win32' ? 'junction' : 'file');
@@ -374,29 +219,10 @@ for (const kind of ['bytes', 'oversized', 'hardlink', 'file-redirect', 'root-red
       const location = kind === 'root-redirect' ? root : path.dirname(file);
       await fs.rename(location, path.join(foreign, 'original'));
       await fs.symlink(path.join(foreign, 'original'), location, process.platform === 'win32' ? 'junction' : 'dir');
-    } else if (kind === 'source') await fs.mkdir(path.join(area, '.git'));
-    else if (kind === 'unknown-directory') await fs.mkdir(path.join(root, 'unknown'));
-    else if (kind === 'unknown-control') await fs.writeFile(path.join(path.dirname(file), 'foreign'), 'unknown');
+    } else if (kind === 'unknown-control') await fs.writeFile(path.join(path.dirname(file), 'foreign'), 'unknown');
     else if (kind === 'custom-state') { await fs.mkdir(environment.STACKBITE_STATE_DIR); await fs.writeFile(path.join(environment.STACKBITE_STATE_DIR, 'owned'), 'state'); }
-    else if (kind === 'foreign-root') options.installRoot = (await prepare({ ...environment,
-      LOCALAPPDATA: foreign, XDG_DATA_HOME: foreign })).root;
-    else if (kind === 'replaced-file') {
-      const open = fs.open;
-      t.mock.method(fs, 'open', async (...args) => {
-        const handle = await open(...args);
-        if (args[0] === file) { await fs.unlink(file); await fs.writeFile(file, '0'); }
-        return handle;
-      });
-    } else if (kind === 'late-replaced-file') {
-      const readdir = fs.readdir;
-      let inspections = 0;
-      t.mock.method(fs, 'readdir', async (...args) => {
-        const names = await readdir(...args);
-        if (args[0] === root && ++inspections === 3) { await fs.unlink(file); await fs.writeFile(file, '0'); }
-        return names;
-      });
-    } else {
-      const names = { locator: 'default-install.json', journal: '.stackbite-uninstall.json',
+    else {
+      const names = { locator: 'default-install.json',
         'native-claim': '.stackbite-native-claim.json', manifest: 'native-executable-assets.json', runtime: 'stackbite' };
       await fs.writeFile(path.join(root, names[kind]), 'existing artifact');
     }
@@ -406,7 +232,6 @@ for (const kind of ['bytes', 'oversized', 'hardlink', 'file-redirect', 'root-red
     assert.ok(await fs.lstat(file));
     assert.ok(await fs.lstat(packageRoot));
     assert.equal(await fs.readFile(path.join(foreign, 'sentinel'), 'utf8'), 'foreign project');
-    if (kind.includes('replaced-file')) assert.equal(await fs.readFile(file, 'utf8'), '0');
   });
 }
 
@@ -442,80 +267,11 @@ test('registration-only proof refuses existing canonical, custom state and previ
   assert.equal((await fs.stat(packageRoot)).isDirectory(),true);
 });
 
-for (const keepEntry of [false, true]) test(`npm-only partial shim/lib removal restores the actual ordinary command (retained bin: ${keepEntry})`, async t => {
-  const { registrationOnly } = require('../lib/uninstall-registration');
-  const { root,prefix,packageRoot,environment } = await freshRegistration(t);
-  const entry=path.join(packageRoot,'packaging/npm/bin/stackbite.js');
-  await fs.mkdir(path.dirname(entry),{recursive:true});await fs.copyFile(path.join(__dirname,'../bin/stackbite.js'),entry);
-  const lib=path.join(packageRoot,'packaging/npm/lib');await fs.mkdir(lib);
-  await fs.writeFile(path.join(lib,'bootstrap.js'),'module.exports.main=async()=>({code:0,signal:null})');
-  await fs.writeFile(path.join(packageRoot,'package.json'),JSON.stringify({name:'stackbite',bin:{stackbite:'packaging/npm/bin/stackbite.js'}}));
-  const shim=process.platform==='win32'?path.join(prefix,'stackbite.cmd'):path.join(prefix,'bin/stackbite');
-  await fs.mkdir(path.dirname(shim),{recursive:true});
-  if(process.platform==='win32')await fs.writeFile(shim,`@ECHO off\nSETLOCAL\nSET "_prog=${process.execPath}"\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" "%~dp0node_modules\\stackbite\\packaging\\npm\\bin\\stackbite.js" %*\n`);
-  else await fs.symlink('../lib/node_modules/stackbite/packaging/npm/bin/stackbite.js',shim);
-  const cli=path.join(root,'fake-npm.js');
-  await fs.writeFile(cli,`const fs=require('node:fs');fs.rmSync(${JSON.stringify(packageRoot)},{recursive:true});fs.unlinkSync(${JSON.stringify(shim)});process.exitCode=4;`);
-  const options={packageRoot,nodeExecutable:process.execPath,npmCli:cli};
-  const preparation = await prepare(environment);
-  const held = await fs.open(preparation.file, 'r');
-  t.after(() => held.close());
-  await assert.rejects(registrationOnly(['uninstall'],environment,async()=>{await fs.unlink(shim);await fs.rm(lib,{recursive:true});if(!keepEntry)await fs.unlink(entry);return {code:4,signal:null};},options),/registration removal failed/);
-  await assert.rejects(fs.lstat(preparation.root), {code:'ENOENT'});
-  assert.equal((await fs.stat(entry)).isFile(),true);assert.equal((await fs.lstat(shim)).isSymbolicLink(),process.platform!=='win32');
-  const command=process.platform==='win32'?'cmd.exe':shim;
-  const args=process.platform==='win32'?['/d','/c',shim,'uninstall']:['uninstall'];
-  const child=require('node:child_process').spawnSync(command,args,{env:environment,encoding:'utf8'});
-  assert.equal(child.status,0,child.stderr);
-  await assert.rejects(fs.stat(packageRoot),{code:'ENOENT'});await assert.rejects(fs.lstat(shim),{code:'ENOENT'});
-  await assert.rejects(fs.stat(path.join(environment.XDG_DATA_HOME,'stackbite')),{code:'ENOENT'});
-  await assert.rejects(fs.lstat(preparation.root),{code:'ENOENT'});
-  assert.equal((await fs.stat(path.join(root,'.nvm/.git'))).isDirectory(),true);
-  assert.equal(await fs.readFile(path.join(root,'.nvm/foreign-source'),'utf8'),'nvm source');
-  assert.equal(await fs.readFile(path.join(path.dirname(packageRoot),'unrelated/package.json'),'utf8'),'{"name":"unrelated"}');
-});
-
-async function commandFixture(t, bin, commands) {
-  const { root, prefix, packageRoot, environment } = await freshRegistration(t, 'win32');
-  const directory = path.join(packageRoot, 'packaging/npm/bin');
-  await fs.mkdir(directory, { recursive: true });
-  for (const name of ['stackbite', 'stackbite-room']) await fs.writeFile(path.join(directory, name + '.js'), '// ' + name);
-  await fs.mkdir(path.join(packageRoot, 'packaging/npm/lib'));
-  await fs.writeFile(path.join(packageRoot, 'packaging/npm/lib/bootstrap.js'), '// bootstrap');
-  await fs.writeFile(path.join(packageRoot, 'package.json'), JSON.stringify({ name: 'stackbite', bin }));
-  for (const [name, text] of Object.entries(commands)) await fs.writeFile(path.join(prefix, name), text);
-  const remove = launch => removeRegistration(['uninstall', '--all', '--apply'], { code: 0, signal: null }, environment, launch,
-    { packageRoot, platform: 'win32', npmCli: path.join(root, 'inert-npm.js'), nodeExecutable: process.execPath });
-  return { prefix, packageRoot, directory, remove };
-}
 const LEGACY = { stackbite: 'packaging/npm/bin/stackbite.js' };
 const PAIR = { ...LEGACY, 'stackbite-room': 'packaging/npm/bin/stackbite-room.js' };
-const OWN = { 'stackbite.cmd': 'node packaging\\npm\\bin\\stackbite.js', 'stackbite-room.cmd': 'node packaging\\npm\\bin\\stackbite-room.js' };
-
-test('a failed npm removal restores both owned commands and entries', async t => {
-  const c = await commandFixture(t, PAIR, OWN);
-  await assert.rejects(c.remove(async () => {
-    for (const name of Object.keys(OWN)) await fs.unlink(path.join(c.prefix, name));
-    await fs.rm(c.directory, { recursive: true });
-    return { code: 4, signal: null };
-  }), /registration removal failed/);
-  for (const [name, text] of Object.entries(OWN)) assert.equal(await fs.readFile(path.join(c.prefix, name), 'utf8'), text);
-  for (const name of Object.keys(PAIR)) assert.equal(await fs.readFile(path.join(c.directory, name + '.js'), 'utf8'), '// ' + name);
-});
-
-test('a foreign stackbite-room stops npm only when this package declares that command', async t => {
-  const commands = { ...OWN, 'stackbite-room.cmd': 'another product' };
-  const pair = await commandFixture(t, PAIR, commands);
-  await assert.rejects(pair.remove(async () => assert.fail('npm would delete the foreign command')), /Foreign npm command preserved/);
-  assert.equal((await fs.stat(pair.packageRoot)).isDirectory(), true);
-  const legacy = await commandFixture(t, LEGACY, commands);
-  await legacy.remove(async () => { await fs.rm(legacy.packageRoot, { recursive: true }); return { code: 0, signal: null }; });
-  await assert.rejects(fs.stat(legacy.packageRoot), { code: 'ENOENT' });
-  for (const c of [pair, legacy]) assert.equal(await fs.readFile(path.join(c.prefix, 'stackbite-room.cmd'), 'utf8'), 'another product');
-});
 
 test('the POSIX stackbite-room link is owned only for the exact declared pair', { skip: process.platform === 'win32' }, async t => {
-  const { ownCommandLink } = require('../lib/uninstall-registration');
+  const { ownCommandLink } = require('../lib/bootstrap/layout-link');
   for (const [bin, target, owned] of [[PAIR, 'stackbite-room', true], [PAIR, 'stackbite', false], [LEGACY, 'stackbite-room', false],
     [{ ...PAIR, other: 'other.js' }, 'stackbite-room', false]]) {
     const { prefix, packageRoot } = await freshRegistration(t, 'linux');
@@ -541,10 +297,9 @@ async function cachedWithoutNpm(t) {
   await fs.writeFile(node, 'inert node without npm');
   const sample = fixture('linux'), calls = [];
   let exit = { code: 0, signal: null }, during = async () => {};
-  const noResolve = () => { const error = new Error('fixture: no module resolution'); error.code = 'MODULE_NOT_FOUND'; throw error; };
   const options = { manifest: sample.manifest, platform: 'linux', arch: 'x64', glibcVersionRuntime: '2.28',
     cache: path.join(area, 'cache'), runtime: path.join(area, 'cache'), publishImpl: publishFixture,
-    packageRoot, nodeExecutable: node, resolve: noResolve, environment: { PATH: path.join(area, 'empty') }, progress: () => {},
+    packageRoot, nodeExecutable: node, environment: { PATH: path.join(area, 'empty') }, progress: () => {},
     downloadImpl: async (spec, target) => fs.writeFile(target, sample.bytes, { flag: 'wx' }),
     spawnImpl(executable, args, spawnOptions) {
       calls.push({ executable, args, environment: spawnOptions.env });
@@ -602,11 +357,11 @@ test('without npm a pending native removal (exit 2) stays pending and never clai
 
 test('a verified npm still reaches native removal as the descriptor; other registration refusals still stop', async t => {
   const c = await cachedWithoutNpm(t);
-  const npmRoot = path.join(c.area, 'npm C', 'lib', 'node_modules', 'npm');
+  const npmRoot = path.join(c.area, 'node A', 'lib', 'node_modules', 'npm');
   await fs.mkdir(path.join(npmRoot, 'bin'), { recursive: true });
   await fs.writeFile(path.join(npmRoot, 'package.json'), JSON.stringify({ name: 'npm', version: '11.0.0', bin: { npm: 'bin/npm-cli.js' } }));
   await fs.writeFile(path.join(npmRoot, 'bin', 'npm-cli.js'), '// inert');
-  const options = { ...c.options, environment: { ...c.options.environment, npm_execpath: path.join(npmRoot, 'bin', 'npm-cli.js') } };
+  const options = c.options;
   assert.deepEqual(await main(['--status'], options), { code: 0, signal: null });
   assert.deepEqual(await main(['uninstall', '--all', '--apply'], options), { code: 0, signal: null });
   assert.equal(c.calls[0].environment.STACKBITE_NPM_REGISTRATION, c.calls[1].environment.STACKBITE_NPM_REGISTRATION);
