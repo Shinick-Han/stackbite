@@ -31,7 +31,7 @@ You can also download a native archive from the
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
 (Linux, macOS). That route needs neither Node.js nor Python.
 
-Current release: **0.13.3**
+Current release: **0.13.4**
 
 | Platform | Runtime |
 | --- | --- |
@@ -39,9 +39,9 @@ Current release: **0.13.3**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.13.3 bundles are built from runtime source `38165db7159e`.
+All six 0.13.4 bundles are built from runtime source `1bfdd1f86521`.
 Alpine/musl bundles are not supplied. The
-[0.13.3 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.3)
+[0.13.4 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.4)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
