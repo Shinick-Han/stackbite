@@ -26,7 +26,7 @@ test('the reasons are the engine\'s own', async () => {
     assert.ok(source.includes(`const TRUSTED_INSTALLER = '${TRUSTED_INSTALLER}';`));
     return;
   }
-  const engine = await fs.readFile(path.join(root, 'rust/crates/private-files/src/layout_link.rs'), 'utf8');
+  const engine = await fs.readFile(path.join(root, 'rust/crates/stackbite-common/src/private_files/layout_link.rs'), 'utf8');
   for (const reason of [OTHER_OWNER, SHARED_HOLDER]) assert.ok(engine.includes(JSON.stringify(reason)), reason);
   assert.ok(engine.includes(JSON.stringify(TRUSTED_INSTALLER)));
 });
