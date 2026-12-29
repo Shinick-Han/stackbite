@@ -1,6 +1,6 @@
 # Security policy
 
-StackBite supports the latest 0.13.x release, currently **0.13.7**.
+StackBite supports the latest 0.13.x release, currently **0.13.8**.
 
 Report vulnerabilities privately by email to [hello@bitefoundry.dev](mailto:hello@bitefoundry.dev).
 Include the affected version, operating system, steps to reproduce and potential
