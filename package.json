@@ -1,10 +1,10 @@
 {
   "name": "stackbite",
-  "version": "0.13.8",
+  "version": "0.13.9",
   "description": "Verified native Stackbite CLI bootstrapper",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
-    "node": ">=22"
+    "node": ">=20"
   },
   "bin": {
     "stackbite": "packaging/npm/bin/stackbite.js",

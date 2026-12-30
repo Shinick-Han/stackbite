@@ -12,7 +12,7 @@ Linux and macOS. No Python installation is needed to run it.
 
 ## Install
 
-Install the current [Node.js LTS](https://nodejs.org/en/download) (Node.js 22 or
+Install the current [Node.js LTS](https://nodejs.org/en/download) (Node.js 20 or
 later is required), open a new terminal, and run:
 
 ```sh
@@ -31,7 +31,7 @@ You can also download a native archive from the
 extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
 (Linux, macOS). That route needs neither Node.js nor Python.
 
-Current release: **0.13.8**
+Current release: **0.13.9**
 
 | Platform | Runtime |
 | --- | --- |
@@ -39,9 +39,9 @@ Current release: **0.13.8**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.13.8 bundles are built from runtime source `c09cb0a3d3da`.
+All six 0.13.9 bundles are built from runtime source `e5c0010d5318`.
 Alpine/musl bundles are not supplied. The
-[0.13.8 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.8)
+[0.13.9 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.9)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.

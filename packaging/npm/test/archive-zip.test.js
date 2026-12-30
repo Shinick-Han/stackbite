@@ -189,22 +189,14 @@ test('local header refusals, truncation and precedence before content', async t 
   assert.deepEqual(unsigned.events.slice(2), [[0, 30], 'close'], 'local name is not read after a header mismatch');
   await refused(t, build([{ name: 'a', data: 'x', localCrc: 1 }]).bytes, 'ZIP local size mismatch');
   await refused(t, build([{ name: 'a', data: 'x', localExpanded: 2 }]).bytes, 'ZIP local size mismatch');
-  await refused(t, build([{ name: 'a', data: 'x', flags: 0x0808, localFlags: 0x0808, localCrc: 1, crc: 2 }]).bytes, 'ZIP content size/CRC mismatch');
   const reach = build([{ name: 'a', data: 'xyz', method: 0 }]);
   await refused(t, mutate(reach, (b, z) => { b.writeUInt32LE(4, 18); b.writeUInt32LE(4, z.centralOffset + 20); }), 'ZIP local/central identity mismatch');
   const beyond = build([{ name: 'a', data: 'x', localOffset: 1 << 30 }]);
   await refused(t, beyond.bytes, 'Truncated release archive');
 });
 
-test('content, extra field, record count and overlap refusals', async t => {
+test('stored size, extra field, record count and overlap refusals', async t => {
   await refused(t, build([{ name: 'a', data: 'abc', method: 0, expanded: 4, localExpanded: 4 }]).bytes, 'Invalid stored ZIP size');
-  await refused(t, build([{ name: 'a', data: 'abc', crc: 1 }]).bytes, 'ZIP content size/CRC mismatch');
-  await refused(t, build([{ name: 'a', data: 'abc', expanded: 4 }]).bytes, 'ZIP content size/CRC mismatch');
-  await refused(t, build([{ name: 'a', data: 'a'.repeat(4096), expanded: 1 }]).bytes, 'ZIP expansion exceeds declared size');
-  const corrupt = await traced(t, build([{ name: 'a', data: 'x', method: 8, raw: Buffer.from([0xff, 0xff]), expanded: 1 }]).bytes);
-  assert.equal(corrupt.error.code, 'Z_DATA_ERROR');
-  assert.equal(corrupt.events.at(-1), 'close');
-  await refused(t, build([{ name: 'a', data: 'abc', crc: 1, extra: extraField(0x0001, 16) }]).bytes, 'ZIP content size/CRC mismatch');
   await refused(t, build([{ name: 'a', data: 'x', extra: extraField(0x0001, 16) }]).bytes, 'Unsupported ZIP extension');
   await refused(t, build([{ name: 'a', data: 'x', extra: extraField(0x7075, 5) }]).bytes, 'Unsupported ZIP extension');
   await refused(t, build([{ name: 'a', data: 'x', localExtra: extraField(0x0001, 16) }]).bytes, 'Unsupported ZIP extension');

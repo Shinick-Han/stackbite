@@ -70,7 +70,7 @@ function explicitApply(argv) {
 /** The global registration of this package and the npm that can remove it, for the native uninstaller. */
 async function descriptor(options = {}) {
   const root = options.packageRoot || path.resolve(__dirname, '../../..');
-  const prefix = await registration(root, options.platform || process.platform);
+  const prefix = await registration(root, options.platform || process.platform, options.removing);
   if (prefix === null) return null;
   const node = options.nodeExecutable || process.execPath;
   let cli = options.npmCli;
@@ -135,7 +135,7 @@ async function registrationOnly(argv, environment, launch, options = {}) {
   if (!explicitApply(argv)) return null;
   const platform = options.platform || process.platform;
   const packageRoot = options.packageRoot || path.resolve(__dirname, '../../..');
-  const prefix = await registration(packageRoot, platform);
+  const prefix = await registration(packageRoot, platform, true);
   if (prefix === null) return null;
   const { root, roots } = nativeLocations(environment, platform, prefix, options.cache);
   const preparation = path.join(root, '.stackbite-update');

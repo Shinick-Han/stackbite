@@ -129,4 +129,13 @@ async function validatePayload(directory, spec) {
   await checkProductIdentity(root, spec, metadata);
   return publicExecutable(root, spec, hashes);
 }
-module.exports = { payloadRoot, pinnedDocuments, expectedMembers, validatePayload };
+// A launch from a runtime that was fully validated when it was installed: the pinned documents and the one
+// file about to run. The root is a real path and nativeExecutable refuses a link, so that file is inside it.
+async function validateEntry(directory, spec) {
+  const root = await payloadRoot(directory);
+  const { hashes } = await pinnedDocuments(root, spec);
+  const executable = await nativeExecutable(root, spec), name = path.basename(executable);
+  if (hashFileSync(executable) !== hashes[name]) fail(`Release file SHA-256 mismatch: ${name}`);
+  return executable;
+}
+module.exports = { payloadRoot, pinnedDocuments, expectedMembers, validatePayload, validateEntry };

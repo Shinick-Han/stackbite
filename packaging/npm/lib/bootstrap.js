@@ -32,6 +32,10 @@ async function main(argv = process.argv.slice(2), options = {}) {
   const platform = options.platform || process.platform;
   const environment = { ...(options.environment || process.env) };
   delete environment.STACKBITE_NPM_REGISTRATION;
+  const spec = releaseSpec(manifest, platform, options.arch || process.arch, options);
+  const runtime = options.runtime || runtimeDirectory(environment, platform);
+  const cold = await coldAnswer(argv, spec, runtime, options);
+  if (cold) return cold;
   let { npm } = !removing ? await optionalDescriptor(options) : { npm: null };
   let unavailable = null;
   // The registration npm reported at entry must still be the one a publication records.
@@ -39,10 +43,6 @@ async function main(argv = process.argv.slice(2), options = {}) {
     if (JSON.stringify(await descriptor(options)) !== JSON.stringify(npm)) fail('npm registration changed while staging');
   } };
   if (npm) environment.STACKBITE_NPM_REGISTRATION = JSON.stringify(npm);
-  const spec = releaseSpec(manifest, platform, options.arch || process.arch, options);
-  const runtime = options.runtime || runtimeDirectory(environment, platform);
-  const cold = await coldAnswer(argv, spec, runtime, options);
-  if (cold) return cold;
   let installed;
   try { installed = await timing.phase(environment, 'launcher.ensure', () => ensureBinary(spec, { ...options,
     environment, registrationSource,
@@ -58,7 +58,7 @@ async function main(argv = process.argv.slice(2), options = {}) {
   }
   if (setup) return { code: 0, signal: null };
   timing.mark(environment, 'launcher.exec');
-  if (removing && explicitApply(argv)) ({ npm, unavailable } = await optionalDescriptor(options));
+  if (removing && explicitApply(argv)) ({ npm, unavailable } = await optionalDescriptor({ ...options, removing }));
   const result = await launchNative(installed.executable, argv, { ...environment,
     ...(npm ? { STACKBITE_NPM_REGISTRATION: JSON.stringify(npm) } : {}),
     STACKBITE_HOME: path.resolve(installed.home) }, options);

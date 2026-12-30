@@ -1,8 +1,8 @@
 # StackBite through npm and npx
 
-StackBite 0.13.8 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
+StackBite 0.13.9 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
 with glibc 2.28 or newer, and macOS Apple Silicon and Intel (macOS 13+).
-Node.js 22 or newer is required.
+Node.js 20 or newer is required.
 The current [Node.js LTS](https://nodejs.org/en/download) is recommended.
 musl/Alpine Linux builds are not supplied. Python installation and compilation
 are unnecessary. Archive extraction requires `tar` (included in macOS, current
@@ -29,7 +29,7 @@ a postinstall download. Use `stackbite-room --help` for Room and Seat commands.
 `stackbite setup` downloads and fully validates its pinned runtime without
 starting the app or backend, printing short stages to stderr. If setup is
 omitted, the first launch prepares the runtime with the same stages. Cached
-launches reuse the prepared runtime and verify the selected payload. Running both
+launches reuse the prepared runtime and verify the program they start. Running both
 installation methods is unnecessary. The same preparation works through npx:
 `npx --yes stackbite@latest setup`.
 

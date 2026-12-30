@@ -11,18 +11,25 @@ function declaredBins(bin) {
     && shape.every(([name, relative]) => bin[name] === relative)) || null;
 }
 
-async function registration(packageRoot, platform = process.platform) {
+// pnpm, yarn, `npm link` and Nix place the package through a directory link or a hard link to their store.
+async function linkedPackage(root) {
+  if (!(await fs.lstat(root)).isDirectory() || await fs.realpath(root) !== root) return true;
+  const info = await fs.lstat(path.join(root, 'package.json'));
+  return !info.isFile() || info.nlink !== 1;
+}
+
+/** The global npm prefix this package is registered in; null when npm does not manage it. A removal refuses a linked package. */
+async function registration(packageRoot, platform = process.platform, removing = false) {
   const root = path.resolve(packageRoot);
   const modules = path.dirname(root);
   if (path.basename(root) !== 'stackbite' || path.basename(modules) !== 'node_modules') return null;
-  const info = await fs.lstat(root);
-  if (!info.isDirectory() || info.isSymbolicLink() || await fs.realpath(root) !== root) {
-    throw new Error('Linked npm registration preserved; remove it through its original package manager');
+  if (await linkedPackage(root)) {
+    if (removing) throw new Error('Linked npm registration preserved; remove it through its original package manager');
+    return null;
   }
-  const packageFile = path.join(root, 'package.json'), packageInfo = await fs.lstat(packageFile);
+  const packageFile = path.join(root, 'package.json');
   await commandParent(packageFile);
   if (await projectLocalPackage(root)) throw new Error('Source npm package preserved');
-  if (!packageInfo.isFile() || packageInfo.isSymbolicLink() || packageInfo.nlink !== 1) throw new Error('Linked npm package registration preserved');
   const metadata = JSON.parse(await fs.readFile(packageFile, 'utf8'));
   if (metadata.name !== 'stackbite') throw new Error('Foreign npm package registration preserved');
   const prefix = globalPrefix(modules, platform);
@@ -37,7 +44,7 @@ async function projectLocalPackage(root) {
 
 function globalPrefix(modules, platform) {
   const prefix = path.dirname(modules);
-  if (prefix.split(path.sep).includes('_npx')) return null;
+  if (prefix.split(path.sep).some(part => part === '_npx' || part === '.pnpm')) return null;
   if (platform === 'win32') return prefix;
   return path.basename(prefix) === 'lib' ? path.dirname(prefix) : null;
 }

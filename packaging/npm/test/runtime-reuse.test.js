@@ -126,13 +126,14 @@ test('another version, platform or pin is never executed; the pinned release is 
 });
 
 test('a damaged image of this release fails before exec and is not replaced by a download', async t => {
-  for (const binding of ['locator', 'explicit']) {
+  for (const [binding, argv, damaged] of [['locator', ['--status'], executableName], ['explicit', ['--status'], executableName],
+    ['locator', ['setup'], 'runtime/owned.txt'], ['explicit', ['setup'], 'runtime/owned.txt']]) {
     const c = await area(t), value = fixture(platform), counter = counters();
     const home = await installImage(value, path.join(c.directory, 'portable'));
-    await fs.writeFile(path.join(home, 'runtime', 'owned.txt'), 'changed');
+    await fs.appendFile(path.join(home, damaged), 'changed');
     await writeLocator(c.root, binding === 'locator' ? home : path.join(c.directory, 'gone'), path.join(c.directory, 'state'));
     const environment = binding === 'explicit' ? { ...c.environment, STACKBITE_HOME: home } : c.environment;
-    await assert.rejects(main(['--status'], options(c, value, counter, { environment })), /SHA-256 mismatch: runtime\/owned.txt/);
+    await assert.rejects(main(argv, options(c, value, counter, { environment })), { message: `Release file SHA-256 mismatch: ${damaged}` });
     assert.equal(counter.downloads + counter.launches.length + counter.maintenance.length, 0);
     await assert.rejects(fs.lstat(c.app), { code: 'ENOENT' });
   }

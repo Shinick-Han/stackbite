@@ -8,7 +8,7 @@ const { extractArchive } = require('../archive');
 const { cacheDirectory, existingCacheDirectory, resolveCacheDirectory } = require('../cache');
 const { createStage, removeStage, settleCleanup, debtReporter } = require('../stage-cleanup');
 const { olderManagedImage, profileNeedsRepair, reportCommandResolution } = require('../command-resolution');
-const { validatePayload } = require('./payload');
+const { validatePayload, validateEntry } = require('./payload');
 const { installationRoot, reachedDirectory, selectedDirectory } = require('./layout');
 const { runtimeName, pinnedTarget, runtimeDirectory, installationLocator, firstLocator, onceLocator, selectedImage } = require('./runtime-select');
 
@@ -83,10 +83,12 @@ async function ensureBinary(spec, { cache = cacheDirectory(), runtime = null, do
   const saved = !published && reuseSelected ? await installationLocator(environment, spec.platform) : null;
   const home = published ? target : reuseSelected && await selectedImage(environment, spec, saved) || null;
   if (home) {
-    if (checkOnly || reportCached) progress('validate');
-    const installed = { home, executable: await validatePayload(home, spec) };
+    // setup, setup --check and a removal check every file; an ordinary launch checks what it runs.
+    const complete = checkOnly || reportCached;
+    if (complete) progress('validate');
+    const installed = { home, executable: await (complete ? validatePayload : validateEntry)(home, spec) };
     if (!checkOnly && !readOnly) await publishImpl(home, target, spec, { ...publication, existing: true });
-    if (checkOnly || reportCached) progress('ready');
+    if (complete) progress('ready');
     return reportCached ? settled(installed, !checkOnly) : installed;
   }
   if (checkOnly) throw notCached();
@@ -101,7 +103,7 @@ async function ensureBinary(spec, { cache = cacheDirectory(), runtime = null, do
     if (reached !== stagedFor[0] || stagedFor[1] !== null && installation !== stagedFor[1]) fail('Installation changed while staging');
     await publishImpl(payload, target, spec, { ...publication, existing: false });
     progress('validate-published');
-    const installed = { home: target, executable: await validatePayload(target, spec) };
+    const installed = { home: target, executable: await validateEntry(target, spec) };
     progress('ready');
     return settled(installed);
   } catch (error) { staged.failed = true; staged.error = error; throw error; }

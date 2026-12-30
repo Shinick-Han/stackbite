@@ -150,15 +150,18 @@ test('cached check and warm launch reject same-size tampering with restored time
   const area = await owned(t), value = fixture(), config = options(area, value);
   await main(['setup'], config);
   const installed = await ensureBinary(releaseSpec(value.manifest, 'linux', 'x64'), config);
-  const file = path.join(installed.home, 'runtime', 'owned.txt'), before = await fs.stat(file);
-  await fs.writeFile(file, Buffer.alloc(before.size, 65)); await fs.utimes(file, before.atime, before.mtime);
   config.downloadImpl = () => assert.fail('corrupt cache must not be replaced');
-  for (const argv of [['setup', '--check'], ['setup'], ['--status']]) {
-    config.output.length = 0;
-    await assert.rejects(main(argv, config), /file SHA-256 mismatch/);
-    assert.doesNotMatch(config.output.join(''), /ready/);
+  for (const [name, commands] of [['runtime/owned.txt', [['setup', '--check'], ['setup']]], ['stackbite', [['--status'], ['room', 'list']]]]) {
+    const file = path.join(installed.home, name), before = await fs.stat(file), changed = await fs.readFile(file);
+    changed[changed.length - 1] ^= 1;
+    await fs.writeFile(file, changed); await fs.utimes(file, before.atime, before.mtime);
+    for (const argv of commands) {
+      config.output.length = 0;
+      await assert.rejects(main(argv, config), { message: `Release file SHA-256 mismatch: ${name}` });
+      assert.doesNotMatch(config.output.join(''), /ready/);
+    }
+    assert.deepEqual(await fs.readFile(file), changed);
   }
-  assert.deepEqual(await fs.readFile(file), Buffer.alloc(before.size, 65));
 });
 
 test('check accepts a cache junction, refuses a linked durable runtime, and rejects unexpected payload files', async t => {

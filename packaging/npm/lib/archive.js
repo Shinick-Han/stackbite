@@ -1,23 +1,13 @@
 'use strict';
 const fs = require('node:fs/promises');
-const { createReadStream, createWriteStream } = require('node:fs');
-const { createGunzip, createInflateRaw, crc32: zlibCrc32 } = require('node:zlib');
-const { Transform, Writable } = require('node:stream');
+const { accessSync, constants, createReadStream, createWriteStream, statSync } = require('node:fs');
+const { createGunzip } = require('node:zlib');
+const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { LIMITS, fail, memberPath } = require('./common');
 const utf8 = new TextDecoder('utf-8', { fatal: true });
-const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
-  for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
-  return value >>> 0;
-});
-function tableCrc32(bytes, crc = 0) {
-  crc = ~crc;
-  for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
-  return ~crc >>> 0;
-}
-const crc32 = typeof zlibCrc32 === 'function' ? zlibCrc32 : tableCrc32;
 
 async function readAt(file, offset, length) {
   const bytes = Buffer.alloc(length);
@@ -116,27 +106,8 @@ async function zipLocalHeader(file, record, directoryOffset) {
       || !(await readAt(file, localOffset + 30, localNameSize)).equals(record.rawName)) fail('ZIP local/central identity mismatch');
   if (!(flags & 8) && (local.readUInt32LE(14) !== record.crc
       || local.readUInt32LE(18) !== compressed || local.readUInt32LE(22) !== record.expanded)) fail('ZIP local size mismatch');
+  if (method === 0 && compressed !== record.expanded) fail('Invalid stored ZIP size');
   return { dataStart, extraStart: localOffset + 30 + localNameSize, extraSize: localExtraSize };
-}
-function zipDigest(expanded) {
-  const digest = { size: 0, crc: 0 };
-  digest.sink = new Writable({ write(chunk, encoding, callback) {
-    digest.size += chunk.length;
-    if (digest.size > expanded) return callback(new Error('ZIP expansion exceeds declared size'));
-    digest.crc = crc32(chunk, digest.crc);
-    callback();
-  } });
-  return digest;
-}
-async function zipContent(archive, { method, compressed, expanded, crc }, dataStart, signal) {
-  if (method === 0 && compressed !== expanded) fail('Invalid stored ZIP size');
-  const digest = zipDigest(expanded);
-  if (compressed) {
-    const input = createReadStream(archive, { start: dataStart, end: dataStart + compressed - 1 });
-    if (method === 8) await pipeline(input, createInflateRaw(), digest.sink, { signal });
-    else await pipeline(input, digest.sink, { signal });
-  }
-  if (digest.size !== expanded || digest.crc !== crc) fail('ZIP content size/CRC mismatch');
 }
 function zipExtraFields(extra) {
   for (let at = 0; at < extra.length;) {
@@ -146,9 +117,8 @@ function zipExtraFields(extra) {
     at += 4 + length;
   }
 }
-async function zipMember(file, archive, record, directoryOffset, signal) {
+async function zipMember(file, record, directoryOffset) {
   const local = await zipLocalHeader(file, record, directoryOffset);
-  if (!record.directory) await zipContent(archive, record, local.dataStart, signal);
   const localExtra = await readAt(file, local.extraStart, local.extraSize);
   zipExtraFields(record.extra);
   zipExtraFields(localExtra);
@@ -158,17 +128,16 @@ function zipRanges(ranges) {
   ranges.sort((a, b) => a[0] - b[0]);
   if (ranges.some((range, index) => index && range[0] < ranges[index - 1][1])) fail('Overlapping ZIP members');
 }
+// Reads headers only: the archive's pinned SHA-256 is checked before this, and every extracted file's after it.
 async function zipEntries(archive) {
   const file = await fs.open(archive, 'r');
-  const signal = AbortSignal.timeout(LIMITS.timeout);
   try {
     const { count, offset, central } = await zipDirectory(file);
     const entries = [], ranges = [];
     let position = 0, totalExpanded = 0;
     for (let index = 0; index < count; index++) {
-      signal.throwIfAborted();
       const record = zipCentralRecord(central, position, totalExpanded);
-      ranges.push(await zipMember(file, archive, record, offset, signal));
+      ranges.push(await zipMember(file, record, offset));
       entries.push({ name: record.name, kind: record.directory ? 'directory' : 'file', size: record.expanded });
       totalExpanded = record.total;
       position = record.next;
@@ -262,17 +231,24 @@ async function boundedGunzip(archive, destination) {
   await pipeline(createReadStream(archive), createGunzip(), bounded,
     createWriteStream(destination, { flags: 'wx', mode: 0o600 }), { signal: AbortSignal.timeout(LIMITS.timeout) });
 }
-function nativeTar() {
-  return process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : '/usr/bin/tar';
+function nativeTar(environment = process.env, fallbacks = ['/usr/bin/tar', '/bin/tar']) {
+  // On Windows only the system bsdtar reads ZIP; a tar.exe on PATH is usually Git's GNU tar, which does not.
+  if (process.platform === 'win32') return path.join(environment.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  const onPath = (environment.PATH || '').split(path.delimiter).filter(path.isAbsolute).map(directory => path.join(directory, 'tar'));
+  return [...onPath, ...fallbacks].find(file => {
+    try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; }
+  }) || null;
 }
-async function extractArchive(archive, destination, spec, { spawnImpl = spawn } = {}) {
+async function extractArchive(archive, destination, spec, { spawnImpl = spawn, tarImpl = nativeTar } = {}) {
   let input = archive;
   const windows = spec.asset.endsWith('.zip');
   if (!windows) { input = archive + '.tar'; await boundedGunzip(archive, input); }
   const entries = windows ? await zipEntries(input) : await tarEntries(input);
   validateEntries(entries, spec.root, windows);
+  const tar = tarImpl();
+  if (!tar || !path.isAbsolute(tar)) throw new Error('Native tar is unavailable; install the operating system tar command');
   await new Promise((resolve, reject) => {
-    const child = spawnImpl(nativeTar(), ['-xf', input, '-C', destination, '--no-same-owner', ...(spec.platform === 'darwin' ? ['-p'] : ['--no-same-permissions'])],
+    const child = spawnImpl(tar, ['-xf', input, '-C', destination, '--no-same-owner', ...(spec.platform === 'darwin' ? ['-p'] : ['--no-same-permissions'])],
       { shell: false, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     let errorBytes = 0;
     const timer = setTimeout(() => { child.kill(); reject(new Error('Native tar extraction timed out')); }, LIMITS.timeout);
@@ -282,4 +258,4 @@ async function extractArchive(archive, destination, spec, { spawnImpl = spawn } 
   });
   return entries;
 }
-module.exports = { validateEntries, zipEntries, tarEntries, extractArchive, nativeTar, tableCrc32 };
+module.exports = { validateEntries, zipEntries, tarEntries, extractArchive, nativeTar };

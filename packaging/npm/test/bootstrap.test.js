@@ -8,10 +8,10 @@ const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
 const { gzipSync } = require('node:zlib');
 const { releaseSpec, ensureBinary: prepareBinary, validatePayload, launchNative, main: launch } = require('./fixtures').bootstrap;
-const { extractArchive, validateEntries, tarEntries } = require('../lib/archive');
+const { extractArchive, validateEntries, tarEntries, nativeTar } = require('../lib/archive');
 const { cacheDirectory } = require('../lib/cache');
 const VERSION = require('../../../package.json').version;
-const { fixture, digest, tar, zip, publishFixture } = require('./fixtures');
+const { fixture, digest, tar, zip, publishFixture, zipExtract } = require('./fixtures');
 const ensureBinary = (spec, options) => prepareBinary(spec, { publishImpl: publishFixture, runtime: options.cache, ...options });
 const main = (argv, options) => launch(argv, { publishImpl: publishFixture, runtime: options.cache, ...options });
 
@@ -24,7 +24,7 @@ const writeFixture = value => async (spec, target) => fs.writeFile(target, value
 test('package contract has no install hook/runtime dependencies and ships only the bootstrapper', () => {
   const pkg = require('../../../package.json');
   assert.equal(pkg.name, 'stackbite'); assert.match(pkg.version, /^\d+\.\d+\.\d+$/); assert.equal(pkg.license, 'SEE LICENSE IN LICENSE');
-  assert.equal(pkg.engines.node, '>=22'); assert.equal(pkg.bin.stackbite, 'packaging/npm/bin/stackbite.js');
+  assert.equal(pkg.engines.node, '>=20'); assert.equal(pkg.bin.stackbite, 'packaging/npm/bin/stackbite.js');
   assert.deepEqual(pkg.bin, { stackbite: 'packaging/npm/bin/stackbite.js', 'stackbite-room': 'packaging/npm/bin/stackbite-room.js' });
   assert.equal(pkg.dependencies, undefined); assert.equal(pkg.scripts.postinstall, undefined);
   assert.deepEqual(pkg.files, ['packaging/npm/bin/', 'packaging/npm/lib/', 'packaging/npm/release.json']);
@@ -183,10 +183,44 @@ test('member validation refuses directory links, dangling/cyclic links and linke
   assert.doesNotThrow(() => validateEntries([{ name: root + '/runtime/lib', kind: 'file', size: 1 },
     { name: root + '/runtime/link', kind: 'link', link: 'lib', size: 0 }], root, false));
 });
-test('ZIP actual expansion is bounded before native extraction even with dishonest declared sizes', async t => {
+test('a ZIP member that expands past its declared size is cut at that size and refused by native tar', async t => {
+  if (process.platform !== 'win32') return t.skip('ZIP extraction requires Windows native bsdtar');
   const area = await owned(t), value = fixture('win32'), archive = path.join(area, 'expansion.zip');
-  await fs.writeFile(archive, zip([{ name: value.root + '/bomb', data: Buffer.alloc(65536, 65), declaredSize: 1 }]));
-  await assert.rejects(extractArchive(archive, area, value.pinned, { spawnImpl: () => assert.fail('native tar must not see an expansion attack') }), /expansion exceeds/);
+  await fs.writeFile(archive, zip([{ name: value.root + '/bomb', data: Buffer.alloc(16 * 1024 * 1024, 65), declaredSize: 1 }]));
+  await assert.rejects(extractArchive(archive, area, value.pinned), /Native tar rejected the release archive/);
+  assert.ok((await fs.stat(path.join(area, value.root, 'bomb'))).size <= 1);
+});
+test('a damaged ZIP member body is refused before publication without an inflation of its own', async t => {
+  const area = await owned(t), value = fixture('win32', {}, { 'runtime/stored.bin': Buffer.from('stored fixture body') });
+  const bytes = Buffer.from(value.bytes), at = bytes.indexOf(value.root + '/runtime/owned.txt') + (value.root + '/runtime/owned.txt').length;
+  bytes[at + 5] ^= 0xff;
+  const spec = { ...releaseSpec(value.manifest, 'win32', 'x64'), sha256: digest(bytes) };
+  await assert.rejects(ensureBinary(spec, { cache: path.join(area, 'cache'), extractImpl: zipExtract(), downloadImpl: writeFixture({ bytes }) }),
+    /Native tar rejected|SHA-256 mismatch/);
+  await assert.rejects(fs.lstat(path.join(area, 'cache')), { code: 'ENOENT' });
+});
+test('tar is the first executable one on PATH on POSIX, then the usual places; Windows keeps its own bsdtar', async t => {
+  const area = await owned(t), empty = path.join(area, 'empty'), plain = path.join(area, 'plain'), store = path.join(area, 'store');
+  for (const directory of [empty, plain, store]) await fs.mkdir(directory);
+  await fs.writeFile(path.join(plain, 'tar'), 'not executable', { mode: 0o644 });
+  await fs.writeFile(path.join(store, 'tar'), '#!/bin/sh\n', { mode: 0o755 });
+  const PATH = ['relative', empty, plain, store].join(path.delimiter);
+  if (process.platform === 'win32') {
+    assert.equal(nativeTar({ SystemRoot: 'C:\\Windows', PATH }), 'C:\\Windows\\System32\\tar.exe');
+    return;
+  }
+  assert.equal(nativeTar({ PATH }), path.join(store, 'tar'));
+  for (const environment of [{ PATH: empty }, {}]) assert.match(nativeTar(environment), /^(\/usr)?\/bin\/tar$/);
+  // Without an absolute tar candidate, nativeTar refuses to fall back to relative PATH lookup.
+  assert.equal(nativeTar({ PATH: ['.', 'relative', empty].join(path.delimiter) }, []), null);
+  let spawned = false;
+  const value = fixture('linux'), archive = path.join(area, 'rel.tgz');
+  await fs.writeFile(archive, value.bytes);
+  await assert.rejects(
+    extractArchive(archive, path.join(area, 'out'), value.manifest.platforms['linux-x64'], { tarImpl: () => null, spawnImpl: () => { spawned = true; } }),
+    /Native tar is unavailable/,
+  );
+  assert.equal(spawned, false);
 });
 test('TAR PAX metadata and selected cache ancestor aliases', async t => {
   const area = await owned(t), value = fixture(), archive = path.join(area, 'pax.tar');

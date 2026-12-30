@@ -14,6 +14,7 @@ common.hashFile = (file, ...rest) => { hashed.push(path.resolve(file)); return o
 common.hashFileSync = (file, ...rest) => { hashed.push(path.resolve(file)); return originalHashSync(file, ...rest); };
 const { main } = require('./fixtures').bootstrap;
 const { fixture, publishFixture, area: makeArea, installImage, writeLocator: makeLocator } = require('./fixtures');
+const { extractArchive } = require('../lib/archive');
 
 const platform = process.platform;
 const ID = 'd'.repeat(32);
@@ -32,13 +33,15 @@ function options(c, value, counter, extra = {}) {
     }, ...extra };
 }
 const pinned = value => Object.keys(value.files).filter(name => !['SHA256SUMS.json', 'SHA256SUMS'].includes(name));
+const below = (root, files) => files.filter(file => common.inside(root, file)).map(file => path.relative(root, file).split(path.sep).join('/')).sort();
+const offline = () => { throw new Error('offline'); };
 async function warmRun(c, value, counter) {
   reads.length = 0; hashed.length = 0;
   assert.deepEqual(await main(['room', 'list'], options(c, value, counter)), { code: 0, signal: null });
   return { reads: [...reads], hashed: [...hashed] };
 }
 
-test('a warm app/ runtime start shares one locator read per decision and still hashes every pinned member', async t => {
+test('a warm app/ runtime start shares one locator read per decision and checks only the pinned documents and its entry', async t => {
   const c = await area(t), value = fixture(platform), counter = { downloads: 0, maintenance: [], launches: [] };
   await main(['room', 'list'], options(c, value, counter, { publishImpl: publishFixture }));
   assert.equal(counter.downloads, 1);
@@ -48,12 +51,49 @@ test('a warm app/ runtime start shares one locator read per decision and still h
   for (let run = 0; run < 2; run++) {
     const observed = await warmRun(c, value, counter);
     assert.equal(observed.reads.filter(file => file === locator).length, 1);
-    assert.deepEqual(observed.hashed.map(file => path.relative(real, file).split(path.sep).join('/')).sort(),
-      pinned(value).sort());
+    assert.deepEqual(observed.hashed, [path.join(real, value.image)]);
+    assert.deepEqual([...new Set(below(real, observed.reads))], ['SHA256SUMS.json', 'portable.json']);
   }
   assert.equal(counter.downloads, 1);
   assert.deepEqual(counter.maintenance, []);
   assert.equal(counter.launches.length, 3);
+});
+
+test('a warm start never runs an altered entry or an entry behind altered pinned documents', async t => {
+  for (const [name, refusal] of [['entry', /Release file SHA-256 mismatch: stackbite/], ['SHA256SUMS.json', /offline/], ['portable.json', /offline/],
+    ...(platform === 'win32' ? [] : [['link', /missing or a link/]])]) {
+    const c = await area(t), value = fixture(platform), counter = { downloads: 0, maintenance: [], launches: [] };
+    await main(['room', 'list'], options(c, value, counter, { publishImpl: publishFixture }));
+    const home = path.join(c.app, (await fs.readdir(c.app))[0]);
+    const file = path.join(home, value.files[name] ? name : value.image);
+    if (name === 'link') {
+      await fs.rename(file, path.join(c.directory, 'moved'));
+      await fs.symlink(path.join(c.directory, 'moved'), file);
+    } else await fs.appendFile(file, ' ');
+    // An altered document is no longer this pin's runtime: the pinned release is fetched beside it instead.
+    await assert.rejects(main(['room', 'list'], options(c, value, counter, { downloadImpl: offline })), refusal, name);
+    assert.equal(counter.launches.length, 1, name);
+    assert.deepEqual(counter.maintenance, [], name);
+  }
+});
+
+test('a cold install hashes every pinned member once before publication and only the entry after it', async t => {
+  const c = await area(t), value = fixture(platform), counter = { downloads: 0, maintenance: [], launches: [] };
+  hashed.length = 0;
+  await main(['room', 'list'], options(c, value, counter, { publishImpl: publishFixture }));
+  const app = await fs.realpath(c.app), staged = hashed.filter(file => file.includes(path.join('extract', value.root) + path.sep));
+  assert.deepEqual(staged.map(file => file.split(path.join('extract', value.root) + path.sep)[1].split(path.sep).join('/')).sort(), pinned(value).sort());
+  assert.deepEqual(below(app, hashed), [`${(await fs.readdir(app))[0]}/${value.image}`]);
+  for (const name of [...pinned(value), 'SHA256SUMS.json']) {
+    const bad = await area(t);
+    await assert.rejects(main(['room', 'list'], options(bad, value, counter, { publishImpl: () => assert.fail('altered payload published'),
+      extractImpl: async (archive, destination, spec) => {
+        await extractArchive(archive, destination, spec);
+        await fs.appendFile(path.join(destination, spec.root, name), ' ');
+      } })), /SHA-256 mismatch/, name);
+    await assert.rejects(fs.lstat(bad.app), { code: 'ENOENT' });
+  }
+  assert.equal(counter.launches.length, 1);
 });
 
 test('a cached package asks its verified engine to align an older profile command', async t => {
@@ -104,19 +144,20 @@ test('a cached package asks its verified engine to align an older profile comman
   assert.equal(JSON.parse(await fs.readFile(locator, 'utf8')).installation_id, ID);
 });
 
-test('a warm locator-selected home reads its selection once and still refuses damage', async t => {
+test('a warm locator-selected home checks its entry; setup --check still finds damage in any file', async t => {
   const c = await area(t), value = fixture(platform), counter = { downloads: 0, maintenance: [], launches: [] };
   const home = await installImage(value, path.join(c.directory, 'portable', 'stackbite'));
   const locator = await writeLocator(c.root, home, path.join(c.directory, 'state'));
   const real = await fs.realpath(home);
   const observed = await warmRun(c, value, counter);
   assert.equal(observed.reads.filter(file => file === locator).length, 2);
-  assert.deepEqual(observed.hashed.map(file => path.relative(real, file).split(path.sep).join('/')).sort(),
-    pinned(value).sort());
+  assert.deepEqual(observed.hashed, [path.join(real, value.image)]);
   assert.deepEqual(counter.launches.map(launch => launch.executable),
     [path.join(home, platform === 'win32' ? 'stackbite.exe' : 'stackbite')]);
   await fs.writeFile(path.join(home, 'runtime', 'owned.txt'), 'changed');
-  await assert.rejects(main(['room', 'list'], options(c, value, counter)), /SHA-256 mismatch: runtime\/owned.txt/);
+  await assert.rejects(main(['setup', '--check'], options(c, value, counter)), /SHA-256 mismatch: runtime\/owned.txt/);
+  await fs.appendFile(path.join(home, value.image), 'changed');
+  await assert.rejects(main(['room', 'list'], options(c, value, counter)), /SHA-256 mismatch: stackbite/);
   assert.equal(counter.downloads, 0);
   assert.deepEqual(counter.maintenance, []);
   assert.equal(counter.launches.length, 1);
