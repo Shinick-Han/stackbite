@@ -1,6 +1,6 @@
 # Security policy
 
-StackBite supports the latest 0.13.x release, currently **0.13.9**.
+StackBite supports the latest 0.13.x release, currently **0.13.10**.
 
 Report vulnerabilities privately by email to [hello@bitefoundry.dev](mailto:hello@bitefoundry.dev).
 Include the affected version, operating system, steps to reproduce and potential
@@ -19,3 +19,18 @@ you can also use **Report a vulnerability** under **Security Advisories**.
   offline Ed25519 signatures before execution.
 - Runtime state is kept in a user-private state directory separate from release
   caches and project workspaces.
+
+## Outbound connections
+
+StackBite sends no telemetry. By default it connects only to GitHub for releases
+and updates (npm installations also use the npm registry) and to the SSH hosts you
+configure. These opt-in features connect elsewhere:
+
+- Companion, `stackbite mobile` and `stackbite attach` use Tailscale's DERP relays,
+  and `stackbite account` uses the server you name with `--cloud-url`. Local-Only
+  builds exclude all of them.
+- Voice input, enabled by setting `SONIOX_API_KEY`, streams microphone audio to
+  `wss://stt-rt.soniox.com/transcribe-websocket` while you dictate. Local-Only builds
+  include it too; it connects only when you use it.
+
+Provider CLIs you start in a Seat make their own connections.

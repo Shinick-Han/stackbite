@@ -23,11 +23,31 @@ stackbite
 한 번만 실행하려면 `npx --yes stackbite@latest`를 사용합니다.
 Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 
-[최신 release](https://github.com/Shinick-Han/stackbite/releases/latest)에서 네이티브
-압축 파일을 받아 **전체를 해제**한 뒤 `stackbite.exe`(Windows) 또는 `./stackbite`
-(Linux·macOS)로 실행할 수도 있습니다. 이 경로는 Node.js와 Python이 모두 필요 없습니다.
+### Node.js 없이 설치
 
-현재 버전: **0.13.9**
+네이티브 설치 스크립트에는 Node.js도 Python도 필요 없습니다. 플랫폼에 맞는 release를
+내려받아 고정된 SHA-256과 대조한 뒤 현재 사용자 계정에 설치합니다.
+
+macOS·Linux([`install.sh`](https://github.com/Shinick-Han/stackbite/blob/main/install.sh)):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Shinick-Han/stackbite/main/install.sh | sh
+```
+
+Windows PowerShell([`install.cmd`](https://github.com/Shinick-Han/stackbite/blob/main/install.cmd)가 [`install.ps1`](https://github.com/Shinick-Han/stackbite/blob/main/install.ps1)을 검사한 뒤 실행):
+
+```powershell
+curl https://raw.githubusercontent.com/Shinick-Han/stackbite/main/install.cmd -o "$HOME/.stackbite-install.cmd"; . "$HOME/.stackbite-install.cmd" $?
+```
+
+[최신 release](https://github.com/Shinick-Han/stackbite/releases/latest)에서 압축 파일을
+받아 **전체를 해제**한 뒤 `stackbite.exe`(Windows) 또는 `./stackbite`(Linux·macOS)로
+실행할 수도 있습니다. 설치 옵션은 소스 트리의 `packaging/universal/README.md`에,
+오프라인 전송은 `docs/install-from-release.md`에 있습니다.
+
+### 지원 플랫폼
+
+현재 버전: **0.13.10**
 
 | Platform | Runtime |
 | --- | --- |
@@ -35,9 +55,9 @@ Codex·Claude 같은 provider CLI는 별도로 설치하고 로그인합니다.
 | Linux | x86_64·ARM64, GLIBC 2.28 이상 |
 | macOS | Apple Silicon·Intel, macOS 13 이상 |
 
-0.13.9의 여섯 배포본은 모두 runtime source `e5c0010d5318`로 빌드합니다.
+0.13.10의 여섯 배포본은 모두 runtime source `0cc87a1d9b7a`로 빌드합니다.
 Alpine/musl 배포본은 제공하지 않습니다. 배포 파일, 실제 검사 범위와 아직 검증하지 않은 항목은
-[0.13.9 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.9)에 있습니다.
+[0.13.10 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.10)에 있습니다.
 오프라인 검사, 복구, Mac 아키텍처 선택, 제거는
 [npm 안내](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)(영문)를 봅니다.
 
@@ -81,22 +101,22 @@ host에 속합니다.
 
 ## 단축키
 
-**Press Ctrl+B, release it, then press a key.**
+**Ctrl+B를 눌렀다 뗀 다음 키를 누릅니다.**
 
-| Key | Action |
+| 키 | 동작 |
 | --- | --- |
-| `w` | New Room |
-| `c` | New Seat |
-| `n` | Find Room or Seat |
-| `f` | Focus list |
-| `j` | Next attention Seat |
-| `%` / `"` | Split right / down |
-| `o` | Focus next pane |
-| `z` | Zoom or restore pane |
-| `[` | Find and copy text |
-| `s` | Settings |
-| `?` | Help |
-| `q` | Close window; keep Seats running |
+| `w` | 새 Room |
+| `c` | 새 Seat |
+| `n` | Room·Seat 찾기 |
+| `f` | 목록으로 이동 |
+| `j` | 확인이 필요한 다음 Seat로 이동 |
+| `%` / `"` | 오른쪽 / 아래로 분할 |
+| `o` | 다음 창으로 이동 |
+| `z` | 창 확대 또는 원래 크기로 |
+| `[` | 텍스트 찾기·복사 |
+| `s` | 설정 |
+| `?` | 도움말 |
+| `q` | 창 닫기(Seat는 계속 실행) |
 
 Ctrl+B를 두 번 누르면 Ctrl+B 한 번을 CLI에 전달합니다. **Settings → Keyboard
 shortcuts**에서 키를 바꾸고, Help(`Ctrl+B`, `?`)에서 현재 키를 확인합니다.
@@ -168,8 +188,20 @@ stackbite-room inbox --wait --from A_KEY --from B_KEY --state question --state c
   쓰려면 `stackbite config set worker_permissions provider_default`를 실행하거나 설정의
   **Worker permissions**를 바꿉니다. 새로 시작하거나 재개하는 Seat부터 적용됩니다.
 - **데이터는 내 컴퓨터에 저장됩니다.** Room, Seat, 메시지, 설정은 로컬에 있으며
-  StackBite는 telemetry를 보내지 않습니다. 릴리스와 업데이트를 위한 GitHub, 직접 추가한
-  SSH host에만 연결합니다. provider CLI는 각자의 서비스로 데이터를 보냅니다.
+  StackBite는 telemetry를 보내지 않습니다. 기본 상태에서는 릴리스와 업데이트를 위한
+  GitHub(npm 설치는 npm registry 포함)와 직접 추가한 SSH host에만 연결합니다.
+  provider CLI는 각자의 서비스로 데이터를 보냅니다.
+- **선택 기능은 별도로 연결합니다.**
+  - Companion, `stackbite mobile`, `stackbite attach`는 Tailscale의 DERP relay를 거쳐
+    기기를 연결합니다. `stackbite account`는 `--cloud-url`로 지정한 서버에 연결합니다.
+    Local-Only 빌드에는 이 기능들이 없습니다.
+  - 음성 입력은 받아쓰는 동안 마이크 음성을 Soniox
+    (`wss://stt-rt.soniox.com/transcribe-websocket`)로 보냅니다. `SONIOX_API_KEY`를
+    설정하고 음성 입력을 사용할 때만 연결합니다. Local-Only 빌드에도 이 기능이 있습니다.
+- **여러 host가 홈 디렉터리를 공유할 때.** 상태 디렉터리 하나에서는 한 번에 한 host만
+  StackBite를 실행할 수 있습니다. 홈 디렉터리를 공유한다면 host마다
+  `STACKBITE_STATE_DIR`을 다른 디렉터리로 지정하거나, 한 host에서 `stackbite stop`을
+  실행한 뒤 다음 host에서 시작합니다.
 
 ## 업데이트와 복구
 

@@ -26,12 +26,32 @@ If you skip it, the first launch prepares the runtime; later launches reuse the
 verified copy. For a single run, use `npx --yes stackbite@latest`. Install and
 sign in to provider CLIs such as Codex or Claude separately.
 
-You can also download a native archive from the
-[latest release](https://github.com/Shinick-Han/stackbite/releases/latest),
-extract the **entire** archive and run `stackbite.exe` (Windows) or `./stackbite`
-(Linux, macOS). That route needs neither Node.js nor Python.
+### Without Node.js
 
-Current release: **0.13.9**
+The native installers need neither Node.js nor Python. Each one downloads the
+release for your platform, checks its pinned SHA-256 and installs it for your user.
+
+macOS and Linux ([`install.sh`](https://github.com/Shinick-Han/stackbite/blob/main/install.sh)):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Shinick-Han/stackbite/main/install.sh | sh
+```
+
+Windows PowerShell ([`install.cmd`](https://github.com/Shinick-Han/stackbite/blob/main/install.cmd), which verifies and runs [`install.ps1`](https://github.com/Shinick-Han/stackbite/blob/main/install.ps1)):
+
+```powershell
+curl https://raw.githubusercontent.com/Shinick-Han/stackbite/main/install.cmd -o "$HOME/.stackbite-install.cmd"; . "$HOME/.stackbite-install.cmd" $?
+```
+
+You can also download an archive from the
+[latest release](https://github.com/Shinick-Han/stackbite/releases/latest),
+extract **all** of it and run `stackbite.exe` (Windows) or `./stackbite` (Linux,
+macOS). In the source tree, `packaging/universal/README.md` covers installer
+options and `docs/install-from-release.md` covers offline transfer.
+
+### Supported platforms
+
+Current release: **0.13.10**
 
 | Platform | Runtime |
 | --- | --- |
@@ -39,9 +59,9 @@ Current release: **0.13.9**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.13.9 bundles are built from runtime source `e5c0010d5318`.
+All six 0.13.10 bundles are built from runtime source `0cc87a1d9b7a`.
 Alpine/musl bundles are not supplied. The
-[0.13.9 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.9)
+[0.13.10 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.10)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
@@ -180,8 +200,16 @@ into prompts or logs.
   `stackbite config set worker_permissions provider_default` or change **Worker
   permissions** in Settings. It applies to new launches and resumes.
 - **Your data stays local.** Rooms, Seats, messages and settings are stored on your
-  machine and StackBite sends no telemetry. It contacts GitHub only for releases and
-  updates, and the SSH hosts you add. Provider CLIs send data to their own services.
+  machine and StackBite sends no telemetry. By default it contacts only GitHub, for
+  releases and updates (npm installations also use the npm registry), and the SSH
+  hosts you add. Provider CLIs send data to their own services.
+- **Optional features make their own connections.**
+  - Companion, `stackbite mobile` and `stackbite attach` connect your devices through
+    Tailscale's DERP relays. `stackbite account` contacts the server you name with
+    `--cloud-url`. Local-Only builds leave all of these out.
+  - Voice input streams your microphone audio to Soniox
+    (`wss://stt-rt.soniox.com/transcribe-websocket`) while you dictate. It connects
+    only when you use it with `SONIOX_API_KEY` set. Local-Only builds include it too.
 - **One home on several hosts.** One host at a time can run StackBite on a state
   directory. If your home directory is shared, set `STACKBITE_STATE_DIR` to a different
   directory on each host, or run `stackbite stop` on one host before you start on the next.
