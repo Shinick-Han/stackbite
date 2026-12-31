@@ -51,7 +51,7 @@ options and `docs/install-from-release.md` covers offline transfer.
 
 ### Supported platforms
 
-Current release: **0.13.10**
+Current release: **0.13.11**
 
 | Platform | Runtime |
 | --- | --- |
@@ -59,9 +59,9 @@ Current release: **0.13.10**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.13.10 bundles are built from runtime source `0cc87a1d9b7a`.
+All six 0.13.11 bundles are built from runtime source `8b11c5eeaecf`.
 Alpine/musl bundles are not supplied. The
-[0.13.10 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.10)
+[0.13.11 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.11)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
