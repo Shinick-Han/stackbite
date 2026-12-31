@@ -1,6 +1,6 @@
 # StackBite through npm and npx
 
-StackBite 0.13.11 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
+StackBite 0.13.12 supplies Windows x64, Windows ARM64, Linux x64 and Linux ARM64
 with glibc 2.28 or newer, and macOS Apple Silicon and Intel (macOS 13+).
 Node.js 20 or newer is required.
 The current [Node.js LTS](https://nodejs.org/en/download) is recommended.
@@ -95,8 +95,7 @@ platforms work as both controller and remote execution host.
 
 ## Update and remove
 
-Use `npm install --global stackbite@latest` followed by `stackbite setup`,
-or run `stackbite update` from a verified global installation.
+Update with `npm install --global stackbite@latest && stackbite setup`.
 
 Preview product removal with `stackbite uninstall --preview` (`stackbite delete`
 is an alias). `stackbite uninstall` performs removal; add `--keep-data` to retain
