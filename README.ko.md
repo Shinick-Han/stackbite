@@ -42,12 +42,20 @@ curl https://raw.githubusercontent.com/Shinick-Han/stackbite/main/install.cmd -o
 
 [최신 release](https://github.com/Shinick-Han/stackbite/releases/latest)에서 압축 파일을
 받아 **전체를 해제**한 뒤 `stackbite.exe`(Windows) 또는 `./stackbite`(Linux·macOS)로
-실행할 수도 있습니다. 설치 옵션은 소스 트리의 `packaging/universal/README.md`에,
-오프라인 전송은 `docs/install-from-release.md`에 있습니다.
+실행할 수도 있습니다.
+
+오프라인 컴퓨터에 설치하려면 다른 컴퓨터에서 플랫폼에 맞는 압축 파일을 받고, SHA-256이
+release 페이지에 표시된 값과 같은지 확인합니다. 파일을 옮겨 압축을 푼 뒤 그 폴더에서 함께
+들어 있는 설치 스크립트를 실행합니다. 스크립트는 파일을 압축 파일 안의
+체크섬 목록과 대조하며 아무것도 내려받지 않습니다.
+
+- Windows: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`
+  (사용자 PATH에도 추가하려면 `-AddToPath`를 붙입니다)
+- Linux·macOS: `sh ./install.sh`
 
 ### 지원 플랫폼
 
-현재 버전: **0.13.16**
+현재 버전: **0.13.17**
 
 | Platform | Runtime |
 | --- | --- |
@@ -55,9 +63,9 @@ curl https://raw.githubusercontent.com/Shinick-Han/stackbite/main/install.cmd -o
 | Linux | x86_64·ARM64, GLIBC 2.28 이상 |
 | macOS | Apple Silicon·Intel, macOS 13 이상 |
 
-0.13.16의 여섯 배포본은 모두 runtime source `4799f3734d3b`로 빌드합니다.
+0.13.17의 여섯 배포본은 모두 runtime source `3c84ea341e44`로 빌드합니다.
 Alpine/musl 배포본은 제공하지 않습니다. 배포 파일, 실제 검사 범위와 아직 검증하지 않은 항목은
-[0.13.16 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.16)에 있습니다.
+[0.13.17 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.17)에 있습니다.
 오프라인 검사, 복구, Mac 아키텍처 선택, 제거는
 [npm 안내](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)(영문)를 봅니다.
 
@@ -98,6 +106,25 @@ host에 속합니다.
 
 공유 저장소만으로는 컴퓨터가 연결되지 않습니다. SSH 연결은
 **Menu → Connections**에서 관리합니다.
+
+## 내 다른 PC
+
+PC마다 같은 StackBite 계정으로 로그인하면 한 PC에서 다른 PC를 열 수 있습니다. 선택
+기능이며 Local-Only 빌드에는 없습니다.
+
+- **Menu → Account & PCs**에서 GitHub·Google·Apple로 로그인하고, 내 PC 목록에서 골라
+  작업 공간을 그 PC로 바로 전환합니다. **Back to This PC**로 돌아옵니다.
+- 처음 연결할 때는 대상 PC에서 승인해야 합니다. 그 PC에서 **Allow new device**를 선택하고,
+  두 화면의 확인 코드(SAS)가 같은지 확인한 뒤 승인합니다.
+- 셸에서는 `stackbite attach list --json`으로 PC ID를 확인하고
+  `stackbite attach --pc PC_ID`로 엽니다.
+
+## 클립보드 이미지
+
+복사한 이미지를 에이전트 Seat에 보내려면 Seat 메뉴의 **Attach clipboard image…**를
+선택하거나 `Ctrl+B`, `i`를 누릅니다. 다른 PC를 보고 있을 때는 에이전트 Seat에서 `Alt+V`나
+`Ctrl+V`를 눌러도 됩니다. 터미널이 `Ctrl+V`를 자체 붙여넣기로 쓰면 `Alt+V`를 사용합니다.
+필요하면 메시지를 덧붙이고 Enter로 보냅니다. SSH 실행 host의 Seat에는 이미지를 보낼 수 없습니다.
 
 ## 단축키
 
@@ -193,8 +220,10 @@ stackbite-room inbox --wait --from A_KEY --from B_KEY --state question --state c
   provider CLI는 각자의 서비스로 데이터를 보냅니다.
 - **선택 기능은 별도로 연결합니다.**
   - Companion, `stackbite mobile`, `stackbite attach`는 Tailscale의 DERP relay를 거쳐
-    기기를 연결합니다. `stackbite account`는 `--cloud-url`로 지정한 서버에 연결합니다.
-    Local-Only 빌드에는 이 기능들이 없습니다.
+    기기를 연결합니다. Local-Only 빌드에는 이 기능들이 없습니다.
+  - `stackbite account`와 **Account & PCs**는 사용할 때 기본으로
+    `https://stackbite.bitefoundry.dev`에 연결합니다. 직접 운영하는 Cloud를 쓰려면
+    `--cloud-url`이나 `STACKBITE_CLOUD_URL`로 지정합니다. Local-Only 빌드에는 없습니다.
   - 음성 입력은 받아쓰는 동안 마이크 음성을 Soniox
     (`wss://stt-rt.soniox.com/transcribe-websocket`)로 보냅니다. `SONIOX_API_KEY`를
     설정하고 음성 입력을 사용할 때만 연결합니다. Local-Only 빌드에도 이 기능이 있습니다.
@@ -219,6 +248,12 @@ management 활성화, Seat 엔진 이동은 별개 단계이며 실행 중인 CL
 Room·Seat 정의를 유지합니다. 재부팅하면 프로세스 메모리는 남지 않으며, 대화 재개는
 provider에 따라 다릅니다. 전체 uninstall은 원격 Seat도 끝내고 연결 가능한 host에서
 relay를 지우며, `--keep-data`는 제품 데이터를 남깁니다.
+
+새 설정이나 계정 데이터가 남아 있는 상태에서 0.13.15 이상을 이전 버전으로 **다운그레이드하는
+것은 권장하지 않습니다.** 0.13.15 이전 버전은 저장된 `cloud_url`을 거부하고, 이전 버전은
+새 버전이 봉인해 저장한 로그인 정보를 읽지 못합니다. 다운그레이드하기 전에
+`stackbite config reset cloud_url`을 실행하고, 로그인되어 있다면 `stackbite account logout`도
+실행합니다.
 
 ## 소스와 라이선스
 

@@ -1,6 +1,6 @@
 # Security policy
 
-StackBite supports the latest 0.13.x release, currently **0.13.16**.
+StackBite supports the latest 0.13.x release, currently **0.13.17**.
 
 Report vulnerabilities privately by email to [hello@bitefoundry.dev](mailto:hello@bitefoundry.dev).
 Include the affected version, operating system, steps to reproduce and potential
@@ -26,9 +26,12 @@ StackBite sends no telemetry. By default it connects only to GitHub for releases
 and updates (npm installations also use the npm registry) and to the SSH hosts you
 configure. These opt-in features connect elsewhere:
 
-- Companion, `stackbite mobile` and `stackbite attach` use Tailscale's DERP relays,
-  and `stackbite account` uses the server you name with `--cloud-url`. Local-Only
-  builds exclude all of them.
+- Companion, `stackbite mobile` and `stackbite attach` use Tailscale's DERP relays.
+  Local-Only builds exclude them.
+- `stackbite account` and **Account & PCs** in the TUI connect to
+  `https://stackbite.bitefoundry.dev` by default once you use them. Point them at a
+  self-hosted Cloud with `--cloud-url` or `STACKBITE_CLOUD_URL`. Local-Only builds
+  exclude them.
 - Voice input, enabled by setting `SONIOX_API_KEY`, streams microphone audio to
   `wss://stt-rt.soniox.com/transcribe-websocket` while you dictate. Local-Only builds
   include it too; it connects only when you use it.

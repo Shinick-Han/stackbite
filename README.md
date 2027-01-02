@@ -46,12 +46,20 @@ curl https://raw.githubusercontent.com/Shinick-Han/stackbite/main/install.cmd -o
 You can also download an archive from the
 [latest release](https://github.com/Shinick-Han/stackbite/releases/latest),
 extract **all** of it and run `stackbite.exe` (Windows) or `./stackbite` (Linux,
-macOS). In the source tree, `packaging/universal/README.md` covers installer
-options and `docs/install-from-release.md` covers offline transfer.
+macOS).
+
+For an offline machine, download the archive for its platform elsewhere and compare
+its SHA-256 with the digest shown for that asset on the release page. Copy it over,
+extract it and run the bundled installer from the extracted folder. The installer
+checks the files against the bundle's checksum list and downloads nothing:
+
+- Windows: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`
+  (add `-AddToPath` to update your user PATH)
+- Linux and macOS: `sh ./install.sh`
 
 ### Supported platforms
 
-Current release: **0.13.16**
+Current release: **0.13.17**
 
 | Platform | Runtime |
 | --- | --- |
@@ -59,9 +67,9 @@ Current release: **0.13.16**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.13.16 bundles are built from runtime source `4799f3734d3b`.
+All six 0.13.17 bundles are built from runtime source `3c84ea341e44`.
 Alpine/musl bundles are not supplied. The
-[0.13.16 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.16)
+[0.13.17 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.17)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
@@ -104,6 +112,26 @@ installation, login and working directories belong to that host.
 
 Shared storage alone does not connect machines. Manage SSH connections in
 **Menu → Connections**.
+
+## Your other PCs
+
+Sign in to the same StackBite account on each PC to open one from another. This is
+optional and is not part of Local-Only builds.
+
+- **Menu → Account & PCs** signs in with GitHub, Google or Apple, lists your PCs and
+  switches the workspace to one of them in place. **Back to This PC** returns.
+- The first connection to a PC needs approval on that PC: choose **Allow new device**
+  there, check that both screens show the same code (SAS), then approve.
+- From a shell, `stackbite attach list --json` lists the PC IDs and
+  `stackbite attach --pc PC_ID` opens one.
+
+## Clipboard images
+
+Send a copied image to an agent Seat with **Attach clipboard image…** in the Seat menu
+or `Ctrl+B`, `i`. While you view another PC, `Alt+V` or `Ctrl+V` on an agent Seat does
+the same; if your terminal keeps `Ctrl+V` for its own paste, use `Alt+V`. Add an
+optional message and press Enter to send. Seats on SSH execution hosts do not accept
+images.
 
 ## Keyboard shortcuts
 
@@ -205,8 +233,11 @@ into prompts or logs.
   hosts you add. Provider CLIs send data to their own services.
 - **Optional features make their own connections.**
   - Companion, `stackbite mobile` and `stackbite attach` connect your devices through
-    Tailscale's DERP relays. `stackbite account` contacts the server you name with
-    `--cloud-url`. Local-Only builds leave all of these out.
+    Tailscale's DERP relays. Local-Only builds leave these out.
+  - `stackbite account` and **Account & PCs** connect to
+    `https://stackbite.bitefoundry.dev` by default once you use them. Point them at a
+    self-hosted Cloud with `--cloud-url` or `STACKBITE_CLOUD_URL`. Local-Only builds
+    leave them out.
   - Voice input streams your microphone audio to Soniox
     (`wss://stt-rt.soniox.com/transcribe-websocket`) while you dictate. It connects
     only when you use it with `SONIOX_API_KEY` set. Local-Only builds include it too.
@@ -231,6 +262,12 @@ running CLIs can keep an older engine until an explicit Stop and Resume.
 A reboot does not preserve process memory, and conversation resume depends on the
 provider. A full uninstall also ends remote Seats and removes the relay from
 reachable hosts; `--keep-data` keeps product data.
+
+**Downgrading** from 0.13.15 or later to an earlier version is not recommended while
+newer settings or account data remain. Versions before 0.13.15 reject a saved
+`cloud_url`, and older versions cannot read a sign-in that a newer one has sealed.
+Before you downgrade, run `stackbite config reset cloud_url` and, if you are signed in,
+`stackbite account logout`.
 
 ## Source and license
 
