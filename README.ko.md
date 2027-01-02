@@ -47,7 +47,7 @@ curl https://raw.githubusercontent.com/Shinick-Han/stackbite/main/install.cmd -o
 
 ### 지원 플랫폼
 
-현재 버전: **0.13.15**
+현재 버전: **0.13.16**
 
 | Platform | Runtime |
 | --- | --- |
@@ -55,9 +55,9 @@ curl https://raw.githubusercontent.com/Shinick-Han/stackbite/main/install.cmd -o
 | Linux | x86_64·ARM64, GLIBC 2.28 이상 |
 | macOS | Apple Silicon·Intel, macOS 13 이상 |
 
-0.13.15의 여섯 배포본은 모두 runtime source `b5228d4460c4`로 빌드합니다.
+0.13.16의 여섯 배포본은 모두 runtime source `4799f3734d3b`로 빌드합니다.
 Alpine/musl 배포본은 제공하지 않습니다. 배포 파일, 실제 검사 범위와 아직 검증하지 않은 항목은
-[0.13.15 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.15)에 있습니다.
+[0.13.16 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.16)에 있습니다.
 오프라인 검사, 복구, Mac 아키텍처 선택, 제거는
 [npm 안내](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)(영문)를 봅니다.
 
