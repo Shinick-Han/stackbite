@@ -55,7 +55,7 @@ release 페이지에 표시된 값과 같은지 확인합니다. 파일을 옮�
 
 ### 지원 플랫폼
 
-현재 버전: **0.13.17**
+현재 버전: **0.13.18**
 
 | Platform | Runtime |
 | --- | --- |
@@ -63,9 +63,9 @@ release 페이지에 표시된 값과 같은지 확인합니다. 파일을 옮�
 | Linux | x86_64·ARM64, GLIBC 2.28 이상 |
 | macOS | Apple Silicon·Intel, macOS 13 이상 |
 
-0.13.17의 여섯 배포본은 모두 runtime source `3c84ea341e44`로 빌드합니다.
+0.13.18의 여섯 배포본은 모두 runtime source `3928c50ddb51`로 빌드합니다.
 Alpine/musl 배포본은 제공하지 않습니다. 배포 파일, 실제 검사 범위와 아직 검증하지 않은 항목은
-[0.13.17 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.17)에 있습니다.
+[0.13.18 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.18)에 있습니다.
 오프라인 검사, 복구, Mac 아키텍처 선택, 제거는
 [npm 안내](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)(영문)를 봅니다.
 
