@@ -59,7 +59,7 @@ checks the files against the bundle's checksum list and downloads nothing:
 
 ### Supported platforms
 
-Current release: **0.13.18**
+Current release: **0.13.19**
 
 | Platform | Runtime |
 | --- | --- |
@@ -67,9 +67,9 @@ Current release: **0.13.18**
 | Linux | x86_64 and ARM64, GLIBC 2.28+ |
 | macOS | Apple Silicon and Intel, macOS 13+ |
 
-All six 0.13.18 bundles are built from runtime source `3928c50ddb51`.
+All six 0.13.19 bundles are built from runtime source `8a8addb39ff3`.
 Alpine/musl bundles are not supplied. The
-[0.13.18 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.18)
+[0.13.19 release notes](https://github.com/Shinick-Han/stackbite/releases/tag/v0.13.19)
 list the assets, the checks performed and what remains unverified. The
 [npm guide](https://github.com/Shinick-Han/stackbite/blob/main/packaging/npm/README.md)
 covers offline checks, repair, Mac architecture selection and removal.
